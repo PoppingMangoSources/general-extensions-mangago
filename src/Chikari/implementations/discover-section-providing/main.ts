@@ -4,6 +4,8 @@
 import type { DiscoverSection, DiscoverSectionItem, PagedResults } from "@paperback/types";
 
 import type { ChikariImplementation } from "../../main";
+import { fetchHome } from "../../services/network";
+import { toSearchResultItem } from "../search-results-providing/parsers";
 import {
   getPreferences,
   getSectionOrder,
@@ -60,19 +62,35 @@ export class DiscoverProvider {
         return this.getPopularSection();
       case SECTIONS.TOP_RATED:
         return this.getTopRatedSection();
-      case SECTIONS.HIDDEN_GEMS:
+      case SECTIONS.HIDDEN_GEMS: {
+        const preferences = getPreferences();
+        const response = await fetchHome({
+          ...preferences,
+          types: [...preferences.types, "novel"],
+        });
+        return {
+          items: (response.rows.find((row) => row.slug === SECTIONS.HIDDEN_GEMS)?.items ?? []).map(
+            (series) => {
+              const item = toSearchResultItem(series);
+              return {
+                type: "simpleCarouselItem",
+                mangaId: item.mangaId,
+                title: item.title,
+                imageUrl: item.imageUrl,
+                subtitle: item.subtitle,
+                contentRating: item.contentRating,
+              };
+            },
+          ),
+        };
+      }
       case SECTIONS.RANDOM:
       case SECTIONS.BINGEABLE: {
         const result = await this.getSearchResults(
           {
             title: "",
             metadata: {
-              sort:
-                section.id === SECTIONS.HIDDEN_GEMS
-                  ? "gems"
-                  : section.id === SECTIONS.RANDOM
-                    ? "random"
-                    : "bingeable",
+              sort: section.id === SECTIONS.RANDOM ? "random" : "bingeable",
               types: [...getPreferences().types, "novel"],
             },
           },

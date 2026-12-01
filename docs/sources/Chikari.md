@@ -20,22 +20,32 @@ verified_at: pending
 
 ## Hidden Gems, 2026-12-01
 
-Hidden Gems appears immediately below Trending Comics as a simple carousel. It uses
-`/api/series?sort=gems` with `limit` and `offset`; the live endpoint returns `items` and
-`total`. Each page makes one listing request, and View More advances by the returned item
-count. The listing includes selected comic types plus novels and applies the existing content
-rating, genre and tag exclusions. Novel cards retain their `novel:<slug>` ids.
+Hidden Gems appears immediately below Trending Comics as a simple carousel. Read the
+`hidden-gems` row from `/api/home` and preserve its full order. The homepage shelf differs from
+the broader `/api/series?sort=gems` ranking: the website's See More link opens that separate
+search ranking. Keep the broader ranking as a search sort, but do not use it to populate the
+homepage shelf or invent pagination for the curated row. Its size comes from the response;
+there is no client-side 12-card cap.
+
+The shelf includes selected comic types plus novels and applies content ratings and genre/tag
+exclusions in the homepage request. Default comic types include OEL, giving this mixed shelf
+all five site types; saved comic-type selections still take precedence. This inclusive comic
+default also applies to the other comic sections when no selection is saved. Novel cards retain
+their `novel:<slug>` ids.
 
 Section schema 4 adds Hidden Gems once for existing installations, inserting it after Trending
 Comics in saved section orders. It preserves other hidden sections, including Random and
 Complete & Bingeable, and subsequent visits preserve a user's choice to hide Hidden Gems.
-The same ranking is also available as a search sort.
 
-Verified in the working tree based on `97393a823ec47de8550b1b284a25228ff5354542`: 14 offline
-Chikari tests passed, along with six default live tests. A focused live test fetched two
-24-item Hidden Gems pages with offsets 0 and 24, returned next offset 48, and opened
-`novel:god-tier-providence-system` from the carousel. Discover placement, View More and the
-search sort passed in the toolchain; native carousel rendering remains a device check.
+Verified in the working tree based on `46c37dd1501d4cf501ccb4f2b7177d938819cf3f`: Firecrawl
+and Browser Use confirmed the separate homepage shelf and search destination. Their fresh
+browser used three comic types by default; the user's screenshot selects all five, so compare
+the same type selections. The five-type API response and source carousel matched all 12 ids in
+order, starting with `absolute-master-of-the-senate`, `novel:sovereign-of-the-three-realms`, and
+`novel:found-100-million-in-my-rented-apartment`. The first card opened its correct details.
+Regression tests distinguish the homepage feed from the browse ranking, preserve mixed ids and
+filters, and verify that a longer curated row is not truncated. Native carousel rendering remains
+a device check.
 
 ## Chapter pagination, 2026-12-01
 

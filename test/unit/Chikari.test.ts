@@ -536,14 +536,13 @@ void test("Random search sorting retains its seed and empty bingeable results st
   assert.equal(requests.at(-1)?.searchParams.has("seed"), false);
 });
 
-void test("Hidden Gems follows Trending Comics and pages with content filters and novel ids", async (t) => {
+void test("Hidden Gems uses the homepage shelf order with content filters and novel ids", async (t) => {
   const requests = mockApi(
     t,
-    (url) => ({
-      items:
-        url.searchParams.get("offset") === "0" ? [item("comic"), item("novel")] : [item("novel")],
-      total: 3,
-    }),
+    (url) =>
+      url.pathname === "/api/home"
+        ? { rows: [{ slug: "hidden-gems", items: [item("comic"), item("novel")] }] }
+        : { items: [{ ...item("comic"), slug: "different-browse-ranking" }], total: 1 },
     {
       [STATE_KEYS.CONTENT_TYPES]: ["manga", "manhwa"],
       [STATE_KEYS.CONTENT_RATINGS]: ["suggestive"],
@@ -565,17 +564,11 @@ void test("Hidden Gems follows Trending Comics and pages with content filters an
     first.items.map((entry) => ("mangaId" in entry ? entry.mangaId : "")),
     ["shared-slug", "novel:shared-slug"],
   );
-  assert.deepEqual(first.metadata, { offset: 2 });
-  const last = await Chikari.getDiscoverSectionItems(gems, first.metadata);
-  assert.equal(last.items.length, 1);
-  assert.equal(last.metadata, undefined);
-  assert.equal(requests.length, 2);
-  assert.deepEqual(
-    requests.map((url) => url.searchParams.get("offset")),
-    ["0", "2"],
-  );
-  assert.ok(requests.every((url) => url.pathname === "/api/series"));
-  assert.ok(requests.every((url) => url.searchParams.get("sort") === "gems"));
+  assert.equal(first.metadata, undefined);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].pathname, "/api/home");
+  assert.equal(requests[0].searchParams.has("offset"), false);
+  assert.equal(requests[0].searchParams.has("limit"), false);
   assert.ok(
     requests.every((url) => url.searchParams.getAll("type").join() === "manga,manhwa,novel"),
   );
@@ -583,6 +576,31 @@ void test("Hidden Gems follows Trending Comics and pages with content filters an
   assert.ok(requests.every((url) => url.searchParams.get("genre_exclude") === "gore"));
   assert.ok(requests.every((url) => url.searchParams.get("tag_exclude") === "42"));
   assert.ok((await Chikari.getSortingOptions()).some((sort) => sort.id === "gems"));
+});
+
+void test("Hidden Gems includes all five site types by default without capping its curated shelf", async (t) => {
+  const shelf = Array.from({ length: 15 }, (_, index) => ({
+    ...item(index % 2 ? "novel" : "comic"),
+    slug: `curated-${index}`,
+  }));
+  const requests = mockApi(t, () => ({ rows: [{ slug: "hidden-gems", items: shelf }] }));
+  const section = (await Chikari.getDiscoverSections()).find(
+    (section) => section.id === "hidden-gems",
+  );
+  assert.ok(section);
+  const result = await Chikari.getDiscoverSectionItems(section);
+  assert.equal(result.items.length, shelf.length);
+  assert.deepEqual(
+    result.items.map((entry) => ("mangaId" in entry ? entry.mangaId : "")),
+    shelf.map((entry) => encodeMangaId(entry.slug, entry.medium ?? "comic")),
+  );
+  assert.deepEqual(requests[0].searchParams.getAll("type"), [
+    "manga",
+    "manhwa",
+    "manhua",
+    "oel",
+    "novel",
+  ]);
 });
 
 void test("adding Hidden Gems preserves section order and hidden choices on existing installs", async (t) => {

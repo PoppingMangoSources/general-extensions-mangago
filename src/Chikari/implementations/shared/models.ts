@@ -22,7 +22,7 @@ export const STATE_KEYS = {
 } as const;
 
 export const DEFAULT_CONTENT_RATINGS: ContentPreferenceRating[] = ["safe", "suggestive"];
-export const DEFAULT_CONTENT_TYPES: SeriesType[] = ["manga", "manhwa", "manhua"];
+export const DEFAULT_CONTENT_TYPES: SeriesType[] = ["manga", "manhwa", "manhua", "oel"];
 
 export type ContentPreferenceRating = "safe" | "suggestive" | "erotica" | "pornographic";
 export type Medium = "comic" | "novel";
@@ -64,7 +64,13 @@ export interface SeriesItem {
 }
 
 export interface HomeRow {
-  slug: "trending" | "popular" | "top-rated" | "recently-updated" | "recently-added";
+  slug:
+    | "trending"
+    | "popular"
+    | "hidden-gems"
+    | "top-rated"
+    | "recently-updated"
+    | "recently-added";
   items: SeriesItem[];
 }
 
