@@ -8,6 +8,7 @@ import type { Period, SeriesType } from "../shared/models";
 export const SECTIONS = {
   FEATURED: "featured",
   TRENDING: "trending",
+  HIDDEN_GEMS: "hidden-gems",
   TRENDING_NOVELS: "trending-novels",
   RECENTLY_ADDED: "recently-added",
   RECENTLY_UPDATED: "recently-updated",
@@ -22,7 +23,7 @@ export const SECTIONS = {
 
 export type SectionId = (typeof SECTIONS)[keyof typeof SECTIONS];
 
-export const SECTION_SCHEMA_VERSION = 3;
+export const SECTION_SCHEMA_VERSION = 4;
 
 export const NOVEL_SECTION_IDS: SectionId[] = [
   SECTIONS.TRENDING_NOVELS,
@@ -40,6 +41,11 @@ export const SECTION_DEFINITIONS: Record<SectionId, DiscoverSection> = {
     id: SECTIONS.TRENDING,
     title: "Trending Comics",
     type: DiscoverSectionType.genres,
+  },
+  [SECTIONS.HIDDEN_GEMS]: {
+    id: SECTIONS.HIDDEN_GEMS,
+    title: "Hidden Gems",
+    type: DiscoverSectionType.simpleCarousel,
   },
   [SECTIONS.TRENDING_NOVELS]: {
     id: SECTIONS.TRENDING_NOVELS,
@@ -96,6 +102,7 @@ export const SECTION_DEFINITIONS: Record<SectionId, DiscoverSection> = {
 export const SECTION_OPTIONS: Array<{ id: SectionId; title: string }> = [
   { id: SECTIONS.FEATURED, title: "Popular" },
   { id: SECTIONS.TRENDING, title: "Trending Comics" },
+  { id: SECTIONS.HIDDEN_GEMS, title: "Hidden Gems" },
   { id: SECTIONS.RECENTLY_UPDATED, title: "Recently Updated Comics" },
   { id: SECTIONS.TRENDING_NOVELS, title: "Trending Novels" },
   { id: SECTIONS.RECENTLY_UPDATED_NOVELS, title: "Recently Updated Novels" },

@@ -51,6 +51,7 @@ export const getSectionOrder = (): SectionId[] => {
     { after: SECTIONS.TRENDING, id: SECTIONS.TRENDING_NOVELS },
     { after: SECTIONS.RECENTLY_UPDATED, id: SECTIONS.RECENTLY_UPDATED_NOVELS },
     { after: SECTIONS.MOST_BOOKMARKED, id: SECTIONS.MOST_BOOKMARKED_NOVELS },
+    { after: SECTIONS.TRENDING, id: SECTIONS.HIDDEN_GEMS },
   ];
   for (const insertion of insertions) {
     if (order.includes(insertion.id)) continue;
@@ -69,8 +70,8 @@ export const getVisibleSections = (): SectionId[] => {
   if (stored && schemaVersion < SECTION_SCHEMA_VERSION) {
     const additions = [
       ...(schemaVersion < 2 ? NOVEL_SECTION_IDS : []),
-      SECTIONS.RANDOM,
-      SECTIONS.BINGEABLE,
+      ...(schemaVersion < 3 ? [SECTIONS.RANDOM, SECTIONS.BINGEABLE] : []),
+      SECTIONS.HIDDEN_GEMS,
     ];
     for (const id of additions) {
       if (!visible.includes(id)) visible.push(id);

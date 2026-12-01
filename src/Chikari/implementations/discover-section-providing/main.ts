@@ -60,13 +60,19 @@ export class DiscoverProvider {
         return this.getPopularSection();
       case SECTIONS.TOP_RATED:
         return this.getTopRatedSection();
+      case SECTIONS.HIDDEN_GEMS:
       case SECTIONS.RANDOM:
       case SECTIONS.BINGEABLE: {
         const result = await this.getSearchResults(
           {
             title: "",
             metadata: {
-              sort: section.id === SECTIONS.RANDOM ? "random" : "bingeable",
+              sort:
+                section.id === SECTIONS.HIDDEN_GEMS
+                  ? "gems"
+                  : section.id === SECTIONS.RANDOM
+                    ? "random"
+                    : "bingeable",
               types: [...getPreferences().types, "novel"],
             },
           },

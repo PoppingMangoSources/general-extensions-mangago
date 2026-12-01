@@ -24,6 +24,7 @@ export const SORT_OPTIONS: SortingOption[] = [
   { id: "popular", label: "Popularity" },
   { id: "top_rated", label: "Top Rated" },
   { id: "trending", label: "Trending" },
+  { id: "gems", label: "Hidden Gems" },
   { id: "updated", label: "Recently Updated" },
   { id: "added", label: "Recently Added" },
   { id: "most_bookmarked", label: "Most Bookmarked" },

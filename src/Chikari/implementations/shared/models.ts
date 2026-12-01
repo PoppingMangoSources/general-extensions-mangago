@@ -32,6 +32,7 @@ export type SeriesType = "manga" | "manhwa" | "manhua" | "oel" | "novel";
 export type SortId =
   | "popular"
   | "top_rated"
+  | "gems"
   | "trending"
   | "updated"
   | "added"

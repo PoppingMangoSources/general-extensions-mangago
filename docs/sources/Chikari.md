@@ -9,12 +9,33 @@ sources:
   - code: src/Chikari/implementations/search-results-providing/main.ts
   - code: src/Chikari/implementations/shared/parsers.ts
   - code: src/Chikari/implementations/chapter-providing/parsers.ts
+  - code: src/Chikari/implementations/discover-section-providing/main.ts
+  - code: src/Chikari/implementations/settings-form-providing/main.ts
   - code: test/unit/Chikari.test.ts
   - ext: https://chikari.moe/
 verified_at: pending
 ---
 
 # Chikari
+
+## Hidden Gems, 2026-12-01
+
+Hidden Gems appears immediately below Trending Comics as a simple carousel. It uses
+`/api/series?sort=gems` with `limit` and `offset`; the live endpoint returns `items` and
+`total`. Each page makes one listing request, and View More advances by the returned item
+count. The listing includes selected comic types plus novels and applies the existing content
+rating, genre and tag exclusions. Novel cards retain their `novel:<slug>` ids.
+
+Section schema 4 adds Hidden Gems once for existing installations, inserting it after Trending
+Comics in saved section orders. It preserves other hidden sections, including Random and
+Complete & Bingeable, and subsequent visits preserve a user's choice to hide Hidden Gems.
+The same ranking is also available as a search sort.
+
+Verified in the working tree based on `97393a823ec47de8550b1b284a25228ff5354542`: 14 offline
+Chikari tests passed, along with six default live tests. A focused live test fetched two
+24-item Hidden Gems pages with offsets 0 and 24, returned next offset 48, and opened
+`novel:god-tier-providence-system` from the carousel. Discover placement, View More and the
+search sort passed in the toolchain; native carousel rendering remains a device check.
 
 ## Chapter pagination, 2026-12-01
 
