@@ -2,7 +2,7 @@
 title: Chikari
 type: subsystem
 created: 2026-11-03
-updated: 2026-11-04
+updated: 2026-12-01
 sources:
   - code: src/Chikari/services/network.ts
   - code: src/Chikari/main.ts
@@ -15,6 +15,29 @@ verified_at: pending
 ---
 
 # Chikari
+
+## Chapter pagination, 2026-12-01
+
+Reproduced on `042f73b47d0e1c3098ca6a0dcc1e7b90778ab045`: requesting
+`/api/series/overgeared/chapters?order=asc&limit=100000&offset=0` returns only 200
+items, with `total: 351` and `limit: 200`. The last returned chapter is 199, so treating
+that response as the full list hides chapters 200 through 350.
+
+Comic lists request 200 entries at a time. Advance the offset by the raw items actually
+returned and keep fetching until their count reaches `total`, stopping on an empty page.
+Count the API entries before expanding scanlator versions; the same chapter number can have
+several versions. Do not stop just because a page is shorter than the requested limit, since
+the server may lower its cap again. Requests remain sequential through the SDK request manager.
+
+Novels use the same paging loop but retain their separate `/api/novels/<slug>/chapters`
+route and 500-entry requests. Preserve the site's numbers: Shadow Slave has 3,258 returned
+chapters but its final chapter id is `3358`, not `3258`.
+
+The working-tree fix based on that revision passed 12 offline Chikari tests and six default
+live tests under Node 24. A focused live check returned all 351 Overgeared chapter numbers
+(0 through 350), expanded into 1,000 automatic and scanlator entries with unique ids; chapter
+`350@asura` returned 22 image URLs. Shadow Slave returned all 3,258 chapters and chapter `1`
+returned non-empty novel XHTML. Device chapter refresh and reader rendering remain unverified.
 
 ## Shared listings, separate readers
 

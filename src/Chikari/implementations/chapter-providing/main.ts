@@ -13,7 +13,6 @@ import {
   fetchChapterDetails,
   fetchChapters,
   fetchNovelChapterDetails,
-  fetchNovelChapters,
 } from "../../services/network";
 import { decodeMangaId } from "../shared/parsers";
 import { parseChapterDetails, parseChapters, parseNovelChapterDetails } from "./parsers";
@@ -21,8 +20,7 @@ import { parseChapterDetails, parseChapters, parseNovelChapterDetails } from "./
 export class ChapterProvider {
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
     const { medium, slug } = decodeMangaId(sourceManga.mangaId);
-    const response =
-      medium === "novel" ? await fetchNovelChapters(slug) : await fetchChapters(slug);
+    const response = await fetchChapters(slug, medium);
     return parseChapters(response.items, sourceManga);
   }
 
@@ -31,7 +29,7 @@ export class ChapterProvider {
     if (!first) return;
     const { medium, slug } = decodeMangaId(first.mangaId);
     try {
-      await (medium === "novel" ? fetchNovelChapters(slug) : fetchChapters(slug));
+      await fetchChapters(slug, medium);
     } catch (error) {
       if (error instanceof CloudflareError) throw error;
     }

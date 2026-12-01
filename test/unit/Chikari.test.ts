@@ -23,7 +23,7 @@ import {
 } from "../../src/Chikari/implementations/shared/models";
 import { decodeMangaId, encodeMangaId } from "../../src/Chikari/implementations/shared/parsers";
 import {
-  fetchNovelChapters,
+  fetchChapters,
   fetchNovelChapterDetails,
   fetchNovelDetails,
 } from "../../src/Chikari/services/network";
@@ -223,7 +223,7 @@ void test("novel details, paginated chapters and reading keep their separate rou
   const manga = parseMangaDetails(await fetchNovelDetails("shared-slug"), "novel");
   assert.equal(manga.mangaId, "novel:shared-slug");
   assert.equal(manga.mangaInfo.contentType, "novel");
-  const response = await fetchNovelChapters("shared-slug");
+  const response = await fetchChapters("shared-slug", "novel");
   assert.equal(response.items.length, 502);
   assert.deepEqual(
     requests
@@ -372,6 +372,80 @@ void test("scanlator versions keep default chapter ids and open only the request
   assert.equal(requests.at(-1)?.searchParams.has("scan"), false);
   fallback = true;
   await assert.rejects(Chikari.getChapterDetails(chapters[5]), /scanlator.*unavailable/i);
+});
+
+void test("comic chapters include every page and keep scan versions past the API cap", async (t) => {
+  const requests = mockApi(t, (url) => {
+    const offset = Number(url.searchParams.get("offset"));
+    const limit = Math.min(Number(url.searchParams.get("limit")), 200);
+    return {
+      total: 351,
+      limit,
+      offset,
+      items: Array.from({ length: Math.min(limit, 351 - offset) }, (_, index) => ({
+        number: offset + index,
+        title: "",
+        volume: "",
+        lang: "en",
+        created_at: "2026-11-24T00:00:00Z",
+        scans: [{ slug: "asura", name: "Asura", created_at: "2026-11-24T00:00:00Z" }],
+      })),
+    };
+  });
+  const manga = parseMangaDetails(
+    {
+      ...item("comic"),
+      description: "",
+      alt_titles: [],
+      authors: [],
+      genres: [],
+      tags: [],
+      year: null,
+    },
+    "comic",
+  );
+  const chapters = await Chikari.getChapters(manga);
+  assert.equal(chapters.length, 702);
+  assert.deepEqual(
+    chapters.slice(-2).map((chapter) => chapter.chapterId),
+    ["350", "350@asura"],
+  );
+  assert.equal(chapters[0].chapterId, "0");
+  assert.equal(chapters.at(-1)?.chapNum, 350);
+  assert.equal(chapters.at(-1)?.version, "Asura");
+  assert.equal(chapters.at(-1)?.sortingIndex, 350);
+  assert.equal(new Set(chapters.map((chapter) => chapter.chapterId)).size, chapters.length);
+  assert.deepEqual(
+    requests.map((url) => url.searchParams.get("offset")),
+    ["0", "200"],
+  );
+});
+
+void test("chapter pagination advances by returned items if the server lowers its page cap", async (t) => {
+  const requests = mockApi(t, (url) => {
+    const offset = Number(url.searchParams.get("offset"));
+    return {
+      total: 5,
+      limit: 2,
+      items: Array.from({ length: Math.min(2, 5 - offset) }, (_, index) => ({
+        number: offset + index,
+        title: "",
+        volume: "",
+        lang: "en",
+        created_at: "2026-11-24T00:00:00Z",
+      })),
+    };
+  });
+  const response = await fetchChapters("shared-slug");
+  assert.deepEqual(
+    response.items.map((chapter) => chapter.number),
+    [0, 1, 2, 3, 4],
+  );
+  assert.deepEqual(
+    requests.map((url) => url.searchParams.get("offset")),
+    ["0", "2", "4"],
+  );
+  assert.ok(requests.every((url) => url.searchParams.get("limit") === "200"));
 });
 
 void test("Random and Complete & Bingeable page with preferences and stable random seeds", async (t) => {

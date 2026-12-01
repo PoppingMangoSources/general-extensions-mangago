@@ -18,6 +18,7 @@ import {
   type ChikariPreferences,
   type GenreOption,
   type HomeResponse,
+  type Medium,
   type NovelChapterDetailsResponse,
   type Period,
   type SeriesDetails,
@@ -195,23 +196,19 @@ export const fetchSeriesDetails = async (slug: string): Promise<SeriesDetails> =
 export const fetchNovelDetails = async (slug: string): Promise<SeriesDetails> =>
   fetchApi<SeriesDetails>(novelApiUrl(slug).toString());
 
-export const fetchChapters = async (slug: string): Promise<ChapterListResponse> =>
-  fetchApi<ChapterListResponse>(
-    apiUrl("series", slug, "chapters")
-      .setQueryItem("order", "asc")
-      .setQueryItem("limit", "100000")
-      .setQueryItem("offset", "0")
-      .toString(),
-  );
-
-export const fetchNovelChapters = async (slug: string): Promise<ChapterListResponse> => {
+export const fetchChapters = async (
+  slug: string,
+  medium: Medium = "comic",
+): Promise<ChapterListResponse> => {
   const items: ChapterListResponse["items"] = [];
-  const limit = 500;
+  const limit = medium === "novel" ? 500 : 200;
   let total = 0;
 
   do {
+    const url =
+      medium === "novel" ? novelApiUrl(slug, "chapters") : apiUrl("series", slug, "chapters");
     const response = await fetchApi<ChapterListResponse>(
-      novelApiUrl(slug, "chapters")
+      url
         .setQueryItem("order", "asc")
         .setQueryItem("limit", String(limit))
         .setQueryItem("offset", String(items.length))
