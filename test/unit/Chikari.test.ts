@@ -306,7 +306,7 @@ void test("novel XHTML preserves emphasis, escapes text and refuses locked or em
   assert.ok(!formatted.html.includes("&nbsp;"));
 });
 
-void test("scanlator versions keep default chapter ids and open only the requested scan", async (t) => {
+void test("named scans replace Automatic rows and legacy chapter ids remain readable", async (t) => {
   let fallback = false;
   const requests = mockApi(t, (url) => {
     if (url.pathname.endsWith("/chapters"))
@@ -348,30 +348,53 @@ void test("scanlator versions keep default chapter ids and open only the request
   const chapters = await Chikari.getChapters(manga);
   assert.deepEqual(
     chapters.map((chapter) => chapter.chapterId),
-    ["0", "0@asura", "0@official", "1.5", "1.5@asura", "1.5@official", "oneshot"],
+    ["0@asura", "0@official", "1.5@asura", "1.5@official", "oneshot"],
   );
   assert.deepEqual(
     chapters.map((chapter) => chapter.version),
-    ["Automatic", "Asura", "Official", "Automatic", "Asura", "Official", "Automatic"],
+    ["Asura", "Official", "Asura", "Official", "Automatic"],
   );
   assert.deepEqual(
     chapters.map((chapter) => chapter.chapNum),
-    [0, 0, 0, 1.5, 1.5, 1.5, 3],
+    [0, 0, 1.5, 1.5, 3],
   );
   assert.ok(chapters.every((chapter) => !chapter.chapterId.match(SAFE_ID_REGEX)));
-  assert.equal(chapters[5].publishDate?.toISOString(), "2026-10-29T04:53:27.000Z");
+  assert.equal(chapters[3].publishDate?.toISOString(), "2026-10-29T04:53:27.000Z");
   assert.equal(requests.length, 1);
-  const official = await Chikari.getChapterDetails(chapters[5]);
+  const official = await Chikari.getChapterDetails(chapters[3]);
   assert.ok("pages" in official);
   assert.deepEqual(official.pages, ["https://images.test/official.webp"]);
   assert.equal(official.id, "1.5@official");
   assert.equal(requests.at(-1)?.searchParams.get("scan"), "official");
-  const automatic = await Chikari.getChapterDetails(chapters[3]);
+  const automatic = await Chikari.getChapterDetails({ ...chapters[2], chapterId: "1.5" });
   assert.ok("pages" in automatic);
   assert.deepEqual(automatic.pages, ["https://images.test/default.webp"]);
+  assert.equal(automatic.id, "1.5");
   assert.equal(requests.at(-1)?.searchParams.has("scan"), false);
   fallback = true;
-  await assert.rejects(Chikari.getChapterDetails(chapters[5]), /scanlator.*unavailable/i);
+  await assert.rejects(Chikari.getChapterDetails(chapters[3]), /scanlator.*unavailable/i);
+});
+
+void test("comic chapters with no scan field retain their fallback id", () => {
+  const manga = parseMangaDetails(
+    {
+      ...item("comic"),
+      description: "",
+      alt_titles: [],
+      authors: [],
+      genres: [],
+      tags: [],
+      year: null,
+    },
+    "comic",
+  );
+  const chapters = parseChapters(
+    [{ number: 2.5, title: "", volume: "", lang: "en", created_at: "2026-12-01T00:00:00Z" }],
+    manga,
+  );
+  assert.equal(chapters.length, 1);
+  assert.equal(chapters[0].chapterId, "2.5");
+  assert.equal(chapters[0].version, "Automatic");
 });
 
 void test("comic chapters include every page and keep scan versions past the API cap", async (t) => {
@@ -405,12 +428,12 @@ void test("comic chapters include every page and keep scan versions past the API
     "comic",
   );
   const chapters = await Chikari.getChapters(manga);
-  assert.equal(chapters.length, 702);
+  assert.equal(chapters.length, 351);
   assert.deepEqual(
     chapters.slice(-2).map((chapter) => chapter.chapterId),
-    ["350", "350@asura"],
+    ["349@asura", "350@asura"],
   );
-  assert.equal(chapters[0].chapterId, "0");
+  assert.equal(chapters[0].chapterId, "0@asura");
   assert.equal(chapters.at(-1)?.chapNum, 350);
   assert.equal(chapters.at(-1)?.version, "Asura");
   assert.equal(chapters.at(-1)?.sortingIndex, 350);

@@ -111,15 +111,25 @@ in `buildSeriesUrl` when using the shared listing for novels.
 ## Scanlator versions
 
 Comic chapter lists include each chapter's `scans`, with `slug`, `name` and `created_at`.
-Expose these through Paperback's chapter `version` field. The `Automatic` version retains the
-existing bare chapter id; an explicit choice uses `<number>@<encoded-scan-slug>`. Novels retain
-their original chapter ids and do not gain scanlator versions. No per-chapter lookup is needed
-to build the choices.
+Expose only those named uploads through Paperback's chapter `version` field when scans are
+listed. An explicit choice keeps its existing `<number>@<encoded-scan-slug>` id. Emit one
+`Automatic` fallback with the bare chapter id only when `scans` is absent or empty. Novels retain
+their original chapter ids without scanlator versions. No per-chapter lookup is needed to build
+the choices.
 
 The reader accepts `/api/series/<slug>/chapters/<number>?scan=<slug>`. Decode the scan slug once
 into the query, and preserve the full selected chapter id in the result. Refuse a response that
 sets `scan_fallback` or returns another `scan`, so an explicit choice never silently opens a
-different translation. Automatic reading keeps the site's default behavior.
+different translation. Old bare Automatic ids remain accepted by the reader, using the site's
+default behavior. Their read marks are not migrated to a named scan because the old id does not
+identify which group was read; device refresh and progress behavior remain unverified.
+
+Verified on 2026-12-01 in the working tree based on
+`488cbbccc2c417c6cbe317f09d73858ae23ef8e9`: Myst, Might, Mayhem returned 129 chapter numbers,
+expanded into 397 named uploads with no Automatic rows. Chapter 126 lists only Asura and Lagoon
+Scans. Both `126@asura` and the legacy bare id `126` returned 24 reader image URLs. Regression
+tests cover missing/empty scan lists, existing named and legacy reader ids, dates, chapter zero,
+decimal numbering, novel behavior, and pagination without synthetic Automatic duplicates.
 
 Verified live on 2026-11-03 with Omniscient Reader chapter 1: `scan=asura` returned 14 pages,
 while `scan=official` returned 167 pages; both reported the requested scan without fallback.

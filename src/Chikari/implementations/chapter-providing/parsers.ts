@@ -28,23 +28,20 @@ export const parseChapters = (chapters: ChapterItem[], sourceManga: SourceManga)
       sortingIndex: index,
       version: medium === "comic" ? "Automatic" : undefined,
     };
-    if (medium === "novel") return [automatic];
-    return [
-      automatic,
-      ...(chapter.scans ?? []).map((scan) => {
-        const scanId = encodeURIComponent(scan.slug).replace(
-          SAFE_ID_REGEX,
-          (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-        );
-        const scanDate = new Date(scan.created_at);
-        return {
-          ...automatic,
-          chapterId: `${automatic.chapterId}@${scanId}`,
-          version: scan.name,
-          publishDate: Number.isNaN(scanDate.getTime()) ? automatic.publishDate : scanDate,
-        };
-      }),
-    ];
+    if (medium === "novel" || !chapter.scans?.length) return [automatic];
+    return chapter.scans.map((scan) => {
+      const scanId = encodeURIComponent(scan.slug).replace(
+        SAFE_ID_REGEX,
+        (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+      );
+      const scanDate = new Date(scan.created_at);
+      return {
+        ...automatic,
+        chapterId: `${automatic.chapterId}@${scanId}`,
+        version: scan.name,
+        publishDate: Number.isNaN(scanDate.getTime()) ? automatic.publishDate : scanDate,
+      };
+    });
   });
 };
 
