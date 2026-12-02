@@ -58,8 +58,8 @@ import type CocomicConfig from "./pbconfig";
 
 class CocomicExtension implements ExtensionImpl<typeof CocomicConfig> {
   private rateLimiter = new BasicRateLimiter("rateLimiter", {
-    numberOfRequests: 1,
-    bufferInterval: 2,
+    numberOfRequests: 2,
+    bufferInterval: 1,
     ignoreImages: true,
   });
   private cookieStorageInterceptor = new CookieStorageInterceptor({ storage: "stateManager" });
