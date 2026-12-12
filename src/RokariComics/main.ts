@@ -37,6 +37,8 @@ import { getBaseUrlOverride, getShowLockedChapters, RokariComicsSettings } from 
 class RokariComicsExtension extends MangaStreamGeneric {
   name = pbconfig.name;
   contentRating: ContentRating = pbconfig.contentRating;
+  // The site's current theme lists genres in `.seriestugenre`.
+  override mangaTagSelectorBox = "span.mgen, div.seriestugenre";
 
   get showLockedChapters(): boolean {
     return getShowLockedChapters();

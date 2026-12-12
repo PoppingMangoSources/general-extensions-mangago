@@ -88,3 +88,6 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-12: Per-title reader: 13 sources set `MangaInfo.isWebtoon` from the site's own type row
   or format genre (alpha.95 has no left-to-right or right-to-left field); LuaComic, MGRead and
   MyReadingManga were behind Cloudflare here, and MangaHere and RokariComics name no type.
+- 2026-12-12: The reader sweep reached LuaComic (theme badge, as Keiyoushi's HeanCms), MangaHere
+  (Webtoons genre), TempleScan (always vertical, as Aidoku's) and RokariComics (Type row, as Aidoku's
+  MangaThemesia); Rokari's genres moved to `.seriestugenre`. MGRead and MyReadingManga stay unset.

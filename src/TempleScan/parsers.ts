@@ -111,6 +111,8 @@ export const parseMangaDetails = (
       author: series?.author?.name ? Application.decodeHTMLEntities(series.author.name) : undefined,
       status: statusLabel(entry?.status),
       contentRating: ContentRating.ADULT,
+      // The site publishes only manhwa.
+      isWebtoon: true,
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : undefined,
       shareUrl: `${DOMAIN}/comic/${mangaId}`,
     },

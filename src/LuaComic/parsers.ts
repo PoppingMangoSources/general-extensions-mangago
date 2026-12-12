@@ -408,6 +408,8 @@ export const parseMangaDetails = (series: LuaSeries): SourceManga => {
       rating: ratingToUnit(series.rating),
       contentRating: contentRatingForSeries(series),
       contentType: "comic",
+      // The theme badges only Japanese titles and doujinshi; every other series is a webtoon.
+      isWebtoon: !/^(?:manga|douj)/i.test(series.badge?.trim() ?? ""),
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : [],
       additionalInfo,
       shareUrl: `${DOMAIN}/series/${series.series_slug}`,

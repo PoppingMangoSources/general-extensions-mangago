@@ -152,6 +152,15 @@ export class MangaStreamParser {
         artist: artist == "" ? "Unknown" : artist,
         synopsis: description,
         contentRating: source.contentRating,
+        isWebtoon: /^(?:manhwa|manhua)$/i.test(
+          cleanText(
+            $(
+              ".infotable tr:contains(Type) td:last-child, .tsinfo .imptdt:contains(Type) i, .tsinfo .imptdt:contains(Type) a, .fmed b:contains(Type)+span, span:contains(Type) a",
+            )
+              .first()
+              .text(),
+          ),
+        ),
         tagGroups: tagSections,
       },
     };
