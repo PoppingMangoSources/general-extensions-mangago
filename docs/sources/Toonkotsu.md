@@ -101,6 +101,10 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 ## Forms
 
+- The Platform Spotlight defaults to Show as Chips (since alpha.35) and the Genre Spotlight to
+  Rotate Daily. A choice is saved only when picked, so installs that never picked one follow
+  the default.
+
 > ⚠️ Genre, publisher and group names are not valid ids (`Award Winning`, `〇〇 Scans`), and
 > 1.0.0-alpha.31 crashed the settings and the search form on them. Every such id is `toId(name)`
 > and is decoded on change; the spotlights still read the bare names alpha.31 saved.

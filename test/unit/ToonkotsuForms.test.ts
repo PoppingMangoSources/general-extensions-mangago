@@ -39,7 +39,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { ToonkotsuSettingsForm, getRatings, getGenreSpotlight } =
+const { ToonkotsuSettingsForm, getRatings, getGenreSpotlight, getPlatformSpotlight } =
   await import("../../src/Toonkotsu/forms/settings");
 const { ToonkotsuSearchForm } = await import("../../src/Toonkotsu/forms/search");
 
@@ -144,6 +144,19 @@ void test("a hidden detailed tag is chosen on its kind's page and saved", async 
   await tap(kind.items[0]);
   assert.deepEqual(state.toonkotsu_hidden_detailed_tags, ["12"]);
   delete state.toonkotsu_hidden_detailed_tags;
+});
+
+void test("the platform spotlight shows chips until one is chosen, the genre one rotates", () => {
+  const saved = state.toonkotsu_platform_spotlight;
+  const savedGenre = state.toonkotsu_genre_spotlight;
+  delete state.toonkotsu_platform_spotlight;
+  delete state.toonkotsu_genre_spotlight;
+  assert.equal(getPlatformSpotlight(), "chips");
+  assert.equal(getGenreSpotlight(), "rotate");
+  state.toonkotsu_platform_spotlight = "rotate";
+  assert.equal(getPlatformSpotlight(), "rotate");
+  state.toonkotsu_platform_spotlight = saved;
+  state.toonkotsu_genre_spotlight = savedGenre;
 });
 
 void test("earlier ratings reset to Safe and Suggestive, a bare spotlight still reads", () => {

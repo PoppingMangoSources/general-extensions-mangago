@@ -72,7 +72,7 @@ export const getHiddenPublishers = () => stored<string[]>(STATE_KEYS.HIDDEN_PUBL
 export const getHiddenGroups = () => stored<string[]>(STATE_KEYS.HIDDEN_GROUPS, []);
 // Spotlights are saved as row ids; the previous version saved the bare name.
 export const getGenreSpotlight = () => fromId(stored(STATE_KEYS.GENRE_SPOTLIGHT, ROTATE));
-export const getPlatformSpotlight = () => fromId(stored(STATE_KEYS.PLATFORM_SPOTLIGHT, ROTATE));
+export const getPlatformSpotlight = () => fromId(stored(STATE_KEYS.PLATFORM_SPOTLIGHT, CHIPS));
 export const getHiddenSections = () => stored<SectionId[]>(STATE_KEYS.HIDDEN_SECTIONS, []);
 
 export const getSectionOrder = (): SectionId[] => {
@@ -277,6 +277,7 @@ const spotlightRow = (
   choice: string,
   choices: [string, string][],
   handler: "handleGenreSpotlight" | "handlePlatformSpotlight",
+  fallback: string,
 ) => {
   const items: Tag[] = [
     { id: ROTATE, title: "Rotate Daily" },
@@ -287,7 +288,7 @@ const spotlightRow = (
   return SelectRow(id, {
     title,
     layout: "list",
-    value: [items.some((item) => item.id === value) ? value : ROTATE],
+    value: [items.some((item) => item.id === value) ? value : fallback],
     items,
     minItemCount: 1,
     maxItemCount: 1,
@@ -436,6 +437,7 @@ export class ToonkotsuSettingsForm extends Form {
             getGenreSpotlight(),
             GENRE_CHOICES.map((genre) => [genre, genre]),
             "handleGenreSpotlight",
+            ROTATE,
           ),
           spotlightRow(
             this,
@@ -444,6 +446,7 @@ export class ToonkotsuSettingsForm extends Form {
             getPlatformSpotlight(),
             PLATFORMS,
             "handlePlatformSpotlight",
+            CHIPS,
           ),
           NavigationRow("home_sections", {
             title: "Home Sections",
@@ -494,6 +497,6 @@ export class ToonkotsuSettingsForm extends Form {
   }
 
   async handlePlatformSpotlight(value: string[]): Promise<void> {
-    save(STATE_KEYS.PLATFORM_SPOTLIGHT, value[0] ?? ROTATE);
+    save(STATE_KEYS.PLATFORM_SPOTLIGHT, value[0] ?? CHIPS);
   }
 }
