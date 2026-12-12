@@ -21,8 +21,10 @@ export const STATE_KEYS = {
   HIDDEN_GROUPS: "toonkotsu_hidden_groups",
   GENRE_SPOTLIGHT: "toonkotsu_genre_spotlight",
   PLATFORM_SPOTLIGHT: "toonkotsu_platform_spotlight",
-  SECTION_ORDER: "toonkotsu_section_order",
-  HIDDEN_SECTIONS: "toonkotsu_hidden_sections",
+  // The previous site's layout was saved under other keys, and several of its section ids are
+  // reused here, so reading those would lift its sections to the top.
+  SECTION_ORDER: "toonkotsu_home_order",
+  HIDDEN_SECTIONS: "toonkotsu_hidden_home_sections",
 } as const;
 
 export const ROTATE = "rotate";

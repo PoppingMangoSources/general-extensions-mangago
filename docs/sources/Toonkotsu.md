@@ -73,6 +73,14 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
   five-argument `drawImage` at the origin is relied on, and pixel buffers are bottom row first.
   Unverified on a device.
 
+## Home rows
+
+> ⚠️ The previous site's version saved its section order and hidden sections under
+> `toonkotsu_section_order` and `toonkotsu_hidden_sections`, and five of its ids (`most-read`,
+> `recently-added`, `latest`, `completed`, `genres`) name new rows. Reading those keys lifted
+> the five to the top of the home page, so the new layout uses `toonkotsu_home_order` and
+> `toonkotsu_hidden_home_sections` (`test/unit/ToonkotsuHome.test.ts`).
+
 ## Device checks still owed
 
 - A tall page renders whole; a normal page is passed through untouched.

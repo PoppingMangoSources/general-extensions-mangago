@@ -161,8 +161,11 @@ const replaceSubset = (key: string, ids: Set<string>, selected: string[]) =>
   save(key, [...stored<string[]>(key, []).filter((id) => !ids.has(id)), ...selected]);
 
 class BlockedTagsForm extends Form {
-  constructor(private readonly tags: SiteTag[]) {
+  private readonly tags: SiteTag[];
+
+  constructor(tags: SiteTag[]) {
     super();
+    this.tags = tags;
   }
 
   override getSections() {
@@ -194,8 +197,11 @@ class DetailedKindForm extends Form {
   private tags?: DetailedTag[];
   private error?: string;
 
-  constructor(private readonly kind: (typeof DETAILED_TAG_KINDS)[number]) {
+  private readonly kind: (typeof DETAILED_TAG_KINDS)[number];
+
+  constructor(kind: (typeof DETAILED_TAG_KINDS)[number]) {
     super();
+    this.kind = kind;
   }
 
   override formDidAppear() {
@@ -269,11 +275,13 @@ const menuRow = (form: Form, id: string, title: string, key: string, value: stri
   });
 
 export class ToonkotsuSettingsForm extends Form {
-  constructor(
-    private readonly tags: SiteTag[],
-    private readonly publishers: string[],
-  ) {
+  private readonly tags: SiteTag[];
+  private readonly publishers: string[];
+
+  constructor(tags: SiteTag[], publishers: string[]) {
     super();
+    this.tags = tags;
+    this.publishers = publishers;
   }
 
   override getSections() {

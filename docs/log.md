@@ -79,3 +79,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   checker note, not a failure; LuaComic's title page label is Title Case.
 - 2026-12-12: Toonkotsu's page rewritten for the rebuilt site: JSON API, legacy title id redirects,
   chapter id mapping and SVG page stitching; device checks still owed are listed.
+- 2026-12-12: Toonkotsu's home rows moved to new setting keys; the previous version's saved order
+  reordered them.
