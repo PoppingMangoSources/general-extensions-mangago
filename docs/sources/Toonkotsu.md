@@ -7,7 +7,7 @@ sources:
   - code: src/Toonkotsu/
   - code: test/unit/Toonkotsu.test.ts
   - ext: https://toonkotsu.com
-verified_at: 53af74b
+verified_at: f09d9dc
 ---
 
 # Toonkotsu

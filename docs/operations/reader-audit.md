@@ -2,7 +2,7 @@
 title: Reader comparison and verification
 type: operation
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-12
 sources:
   - code: src/
   - ext: https://github.com/keiyoushi/extensions-source
@@ -50,7 +50,7 @@ blocked, paid, unavailable and device-only cases are not passes.
 | StoneScape     | StoneScape                 | Chapter-ID page API and page-number ordering; live reader passed.                                                                                                                                                                                                                                        |
 | Swarm          | Swarm                      | Same encrypted `/api/sp` payload contract and missing-upload placeholder. Initial reader returned HTTP 500. Follow-up calls with both the reference's minimal payload and our full payload returned HTTP 200; no encryption change was needed.                                                           |
 | TempleScan     | TempleScan                 | Both depend on site-executed reader state. The local Paperback runner cannot execute the required WebView; reader unverified.                                                                                                                                                                            |
-| Toonkotsu      | Toonkotsu                  | Reader API, verification gate, page keys and CTR image path compared; live baseline passed. Device crypto remains independently tested in the app.                                                                                                                                                       |
+| Toonkotsu      | Toonkotsu                  | Rebuilt site (2026-12-12): plain page URLs from `/api/chapters` page counts, no crypto. Live tests opened Blue Lock's newest chapter (19 pages). Tall SVG pages are stitched on the canvas, unverified on a device.                                                                                      |
 | ValirScans     | VineTheme                  | Both read Flight image URLs. Exact reported image URL returned HTTP 200 under four header profiles; device 404 not reproduced. Updated Mana's stale reader-props selector; target probe passed 17 checks and sampled images.                                                                             |
 | VioletScans    | MangaThemesia              | Reader-script images compared; live chapter-list request failed at the network, leaving reader unverified.                                                                                                                                                                                               |
 | VyManga        | VyvyManga                  | Reference refreshes expiring outbound links; added the missing refresh while preserving saved IDs and rejecting ambiguous matches. Six baseline checks passed.                                                                                                                                           |
@@ -68,8 +68,8 @@ The remaining reader paths were compared for analogous problems: FlameComics
 already refreshes Next.js build IDs after a failed data request; MangaDex
 requests a fresh AtHome server and falls back from missing saver images;
 MangaFire selects its chapter/volume API; Mangago handles its reader image
-sequence and descrambling; StoneScape requests chapter pages; Toonkotsu has
-its verification and image-key handling; XCOMIC reads the GraphQL image array.
+sequence and descrambling; StoneScape requests chapter pages; Toonkotsu
+stitches tall SVG pages; XCOMIC reads the GraphQL image array.
 MangaUpdates is a metadata/tracking source rather than an image reader. Code
 comparison alone is not a live or device pass for these sources.
 
