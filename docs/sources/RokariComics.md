@@ -2,7 +2,7 @@
 title: RokariComics
 type: subsystem
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-12
 sources:
   - code: src/RokariComics/
   - code: test/unit/RokariComics.test.ts
@@ -36,3 +36,14 @@ regression, independently of the live request-count comparison.
 Mana already stores the chapter's actual path and opens it in one request.
 Its reported-title probe passed 18 checks, including sampled image downloads;
 no source rewrite was needed there. Device rendering remains unverified.
+
+## Genres and reader type
+
+> ⚠️ On 2026-12-12 the site's current theme listed genres in `div.seriestugenre`, not the
+> vendored base's `span.mgen`, so every title's details came back without genres. The source
+> overrides `mangaTagSelectorBox` with both selectors.
+
+The type sits in `table.infotable` (`tr:contains(Type) td:last-child`), and `isWebtoon` is set
+for Manhwa and Manhua there. The site labels some Korean titles "Manga" (Thank You for
+Purchasing the Villainess on 2026-12-12), so those open in the paged reader. The source follows
+the site's label rather than guessing from the title.

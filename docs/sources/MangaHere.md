@@ -2,7 +2,7 @@
 title: MangaHere
 type: subsystem
 created: 2026-11-07
-updated: 2026-11-09
+updated: 2026-12-12
 sources:
   - code: src/MangaHere/
   - code: test/unit/MangaHere.test.ts
@@ -34,6 +34,17 @@ the existing desktop reader when the mobile reader is missing or fails, and prop
 verification challenges immediately. The generated live test now uses the first search result
 instead of the previous seeded Tsugumomo title, which exposed this difference.
 All six generated live tests passed with the mobile reader and desktop fallback.
+
+> ⚠️ On 2026-12-12 the generated getChapterDetails test failed with "Chapter images are
+> unavailable." for the first search result's chapter, on both b448194d and eb56b6e9, so it is
+> not the reader-type change. Whether the site changed or this title is licensed on both
+> readers is unconfirmed.
+
+## Reader type
+
+The site's pages give no format row. Its only label is the "Webtoons" genre (the reference
+extension's genre 37), so `isWebtoon` follows that genre. No title probed on 2026-12-12 carried
+it, so the webtoon path is unverified live.
 
 ## HTTPS and transport failures
 
