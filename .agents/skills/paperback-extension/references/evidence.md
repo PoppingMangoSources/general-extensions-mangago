@@ -77,6 +77,11 @@ the same commit as the fix, and change the rule if the comment contradicts it.
 - The mock request manager passes the original request to every request interceptor.
 - Device findings from kodama's repository: `Metadata` undefined crash, `0` becomes `false`, id
   charset on every id field, rating as a percentage, "Vol. TBA", "Chapter N - title", XHTML rules.
+- Device, Toonkotsu 1.0.0-alpha.31 (2026-12-12): opening settings failed with
+  `items[4].id: Invalid ID 'Award Winning'` and the search form with `Invalid ID '〇〇 Scans'`;
+  both ids were bare site names. `test/unit/helpers/ids.ts` reproduces both offline and fails on
+  that version's forms; the checker notes `{ id: name, title: name }` (MangaFire uses the shape
+  for safe constants, so it cannot fail).
 - Merged code disagrees with three written rules, so the checker only notes them: `SelectRow`
   `options` (11 sources, MangaFire in October 2026), emoji (HiveToons, MangaFire), and `function`
   declarations in parsers (Mangago, AllManga).

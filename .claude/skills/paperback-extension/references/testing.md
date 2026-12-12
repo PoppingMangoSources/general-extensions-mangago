@@ -63,7 +63,8 @@ npm run logcat -- --ip <phone-ip>   # stream the app's logs
 ```
 
 Reload the repository in the app to reinstall. The app never installs a lower version, so publish
-deliberately. Only the device shows: `Metadata` and id-charset crashes, `0`/`false` bodies,
+deliberately. Form id-charset crashes can be caught offline with `test/unit/helpers/ids.ts`.
+Otherwise only the device shows: `Metadata` and other id-charset crashes, `0`/`false` bodies,
 Discover layout, settings and their persistence, Cloudflare and cookies, WebView flows, reader
 rendering (images, GIFs, novels), chapter grouping, versions and sorting, ratings. Report the
 source version, app build, title and chapter exercised. Not exercised means unverified.
