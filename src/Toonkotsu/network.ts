@@ -8,40 +8,29 @@ import {
   type Request,
   type Response,
 } from "@paperback/types";
+import * as cheerio from "cheerio";
 
 import {
-  DOMAIN,
-  PAGE_SIZE,
-  type FacetsResponse,
+  BASE_URL,
+  IMAGE_URL,
+  LISTS,
+  type CardList,
+  type ChaptersResponse,
   type LatestResponse,
-  type SeriesListResponse,
-  type SeriesResponse,
+  type ListId,
+  type SiteTag,
+  type UpdatesResponse,
 } from "./models";
-import { decodeBase64Url, decryptPage } from "./utils";
-
-// Encrypted page urls carry their key and nonce after "#" so the interceptor can decrypt the
-// response; the fragment is never sent to the server.
-const PAGE_KEY_MARKER = "#tk=";
-
-export const encodePageUrl = (src: string, key: string, nonce: string): string =>
-  `${src}${PAGE_KEY_MARKER}${key}.${nonce}`;
-
-const IMAGE_REGEX = /\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i;
+import { parseDetailedTags } from "./parsers";
+import { stitchSlices } from "./utils";
 
 export class ToonkotsuInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
-    const isApi = /\/(?:api|cdn\/v1)\//.test(request.url);
     return {
       ...request,
       headers: {
         ...request.headers,
-        accept: isApi
-          ? "application/json"
-          : IMAGE_REGEX.test(request.url) || request.url.includes(PAGE_KEY_MARKER)
-            ? "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8"
-            : "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        ...(isApi && { origin: DOMAIN }),
-        referer: `${DOMAIN}/`,
+        referer: `${BASE_URL}/`,
         "user-agent": await Application.getDefaultUserAgent(),
       },
     };
@@ -52,132 +41,112 @@ export class ToonkotsuInterceptor extends PaperbackInterceptor {
     response: Response,
     data: ArrayBuffer,
   ): Promise<ArrayBuffer> {
-    if (
-      Object.entries(response.headers).some(
-        ([name, value]) =>
-          name.toLowerCase() === "cf-mitigated" && value.toLowerCase() === "challenge",
-      )
-    ) {
-      // The API answers in JSON and cannot display the challenge; solving it on the site clears
-      // the whole domain.
+    const header = (name: string) =>
+      Object.entries(response.headers).find(([key]) => key.toLowerCase() === name)?.[1] ?? "";
+    if (header("cf-mitigated").toLowerCase() === "challenge") {
+      // The API answers in JSON and cannot show the challenge; solving it on the site clears it.
       throw new CloudflareError({
-        url: `${DOMAIN}/`,
+        url: `${BASE_URL}/`,
         method: "GET",
         headers: { "user-agent": await Application.getDefaultUserAgent() },
       });
     }
-    const markerIndex = request.url.indexOf(PAGE_KEY_MARKER);
-    if (markerIndex < 0) return data;
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(
-        `Could not load Toonkotsu page (status ${response.status}): ${request.url.slice(0, markerIndex)}`,
-      );
+    // A tall page comes as an SVG of stacked slices, which the reader cannot decode.
+    if (
+      request.url.includes("/api/page/") &&
+      (response.mimeType ?? header("content-type")).includes("svg")
+    ) {
+      return stitchSlices(Application.arrayBufferToUTF8String(data));
     }
-    if (!data.byteLength) throw new Error("Toonkotsu returned an empty page image.");
-    const [key = "", nonce = ""] = request.url
-      .slice(markerIndex + PAGE_KEY_MARKER.length)
-      .split(".");
-    try {
-      return decryptPage(data, decodeBase64Url(key), decodeBase64Url(nonce).subarray(0, 8));
-    } catch (error) {
-      throw new Error(`Could not decrypt page ${request.url.slice(0, markerIndex)}`, {
-        cause: error,
-      });
-    }
+    return data;
   }
 }
 
-interface RequestInit {
-  body?: unknown;
-  headers?: Record<string, string>;
-}
+type Params = Record<string, string | number | undefined>;
 
-const requestJson = async (url: string, init?: RequestInit) => {
-  const [response, buffer] = await Application.scheduleRequest({
-    url,
-    method: init?.body === undefined ? "GET" : "POST",
-    headers: {
-      ...init?.headers,
-      ...(init?.body !== undefined && { "content-type": "application/json" }),
-    },
-    ...(init?.body !== undefined && { body: JSON.stringify(init.body) }),
-  });
-  const ok = response.status >= 200 && response.status < 300;
-  try {
-    return {
-      status: response.status,
-      data: JSON.parse(Application.arrayBufferToUTF8String(buffer)) as unknown,
-    };
-  } catch (error) {
-    if (!ok)
-      throw new Error(`Request failed with status ${response.status}: ${url}`, { cause: error });
-    throw new Error(`Invalid response from ${url}`, { cause: error });
-  }
-};
-
-const fetchJson = async <T>(url: string, init?: RequestInit): Promise<T> => {
-  const { status, data } = await requestJson(url, init);
-  if (status === 404) throw new Error(`Not found: ${url}`);
-  if (status < 200 || status >= 300)
-    throw new Error(`Request failed with status ${status}: ${url}`);
-  return data as T;
-};
-
-export type CatalogueParams = Record<string, string | number | boolean | undefined>;
-
-// The site skips empty and false parameters and sends true as "1".
-const siteUrl = (path: string, params: CatalogueParams) => {
-  const url = new URL(DOMAIN);
-  for (const segment of path.split("/")) url.addPathComponent(segment);
+const apiUrl = (path: string, params: Params = {}) => {
+  const url = new URL(BASE_URL).setPath(path);
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "" || value === false) continue;
-    url.setQueryItem(key, value === true ? "1" : String(value));
+    if (value !== undefined && value !== "") url.setQueryItem(key, String(value));
   }
   return url.toString();
 };
 
-export const fetchBrowse = (params: CatalogueParams): Promise<SeriesListResponse> =>
-  fetchJson(siteUrl("cdn/v1/browse", { limit: PAGE_SIZE, ...params }));
-
-export const fetchLatest = (page: number, params: CatalogueParams): Promise<LatestResponse> =>
-  fetchJson(siteUrl("cdn/v1/latest", { ...params, page, limit: PAGE_SIZE }));
-
-// Rankings built from this site's own readers are served by the site, not the catalogue. Discovery
-// rankings are posted as the browse parameters; reading counts are read with a query string.
-export const fetchDiscoveryRanking = (
-  metric: string,
-  params: CatalogueParams,
-): Promise<SeriesListResponse> =>
-  fetchJson(`${DOMAIN}/api/v1/rankings`, {
-    body: { params: { limit: PAGE_SIZE, ...params, discovery: metric, metric } },
-  });
-
-export const fetchReadingRanking = (
-  metric: string,
-  params: CatalogueParams,
-): Promise<SeriesListResponse> =>
-  fetchJson(siteUrl("api/v1/rankings", { limit: PAGE_SIZE, ...params, metric }));
-
-export const fetchFacets = (): Promise<FacetsResponse> =>
-  fetchJson(siteUrl("cdn/v1/facets", { sfw: false }));
-
-export const fetchSeries = (mangaId: string): Promise<SeriesResponse> =>
-  fetchJson(siteUrl(`cdn/v1/series/${mangaId}`, {}));
-
-export const fetchSiteSession = (): Promise<unknown> => fetchJson(`${DOMAIN}/api/auth/me`);
-
-// The reader answers its reading limit with a 429 whose body says how to recover, so these return
-// the status alongside the body.
-export const requestReaderKey = () => requestJson(`${DOMAIN}/api/manga/key`);
-
-export const fetchReaderPage = async (chapterId: string): Promise<string> => {
-  const url = `${DOMAIN}/chapter/${chapterId}`;
-  const [response, buffer] = await Application.scheduleRequest({ url, method: "GET" });
-  if (response.status < 200 || response.status >= 300)
-    throw new Error(`Could not fetch the reader configuration (status ${response.status}).`);
+const fetchText = async (url: string, headers?: Record<string, string>): Promise<string> => {
+  const [response, buffer] = await Application.scheduleRequest({ url, method: "GET", headers });
+  if (response.status === 404) throw new Error(`Toonkotsu has no such page: ${url}`);
+  if (response.status !== 200) {
+    throw new Error(`Toonkotsu answered ${response.status} for ${url}`);
+  }
   return Application.arrayBufferToUTF8String(buffer);
 };
 
-// The site serves unmasked page keys to an unsigned read, so the signature is only the fallback.
-export const requestChapter = (path: string, signature?: string) =>
-  requestJson(`${DOMAIN}${path}`, signature ? { headers: { "x-sig": signature } } : undefined);
+const fetchJson = async <T>(url: string): Promise<T> => {
+  const text = await fetchText(url, { accept: "application/json" });
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    throw new Error(`Toonkotsu sent an unreadable answer for ${url}`, { cause: error });
+  }
+};
+
+export const fetchBrowse = (params: Params): Promise<CardList> =>
+  fetchJson(apiUrl("/api/browse", params));
+
+// The listed paths carry their own query; the rankings also take a page and an origin.
+export const fetchList = (list: ListId, params: Params = {}): Promise<CardList> => {
+  const [path, query = ""] = LISTS[list].split("?");
+  const [key = "", value = ""] = query.split("=");
+  return fetchJson(apiUrl(path ?? "", { [key]: value, ...params }));
+};
+
+export const fetchLatest = (page: number): Promise<LatestResponse> =>
+  fetchJson(apiUrl("/api/latest", { page }));
+
+export const fetchUpdates = (ids: string[]): Promise<UpdatesResponse> =>
+  fetchJson(apiUrl("/api/updates", { ids: ids.join(","), langs: "en" }));
+
+export const fetchChapters = (mangaId: string): Promise<ChaptersResponse> =>
+  fetchJson(apiUrl(`/api/chapters/${mangaId}`));
+
+export const fetchCovers = (mangaId: string): Promise<{ covers?: { file: string }[] }> =>
+  fetchJson(apiUrl(`/api/covers/${mangaId}`));
+
+export const fetchTags = async (): Promise<SiteTag[]> =>
+  (await fetchJson<{ tags?: SiteTag[] }>(apiUrl("/api/tags"))).tags ?? [];
+
+// The site lists some publishers twice.
+export const fetchPublishers = async (): Promise<string[]> =>
+  [
+    ...new Set(
+      (
+        (await fetchJson<{ publishers?: { name: string }[] }>(apiUrl("/api/publishers")))
+          .publishers ?? []
+      ).map(({ name }) => name),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+
+// The title page's React payload carries everything the page shows.
+export const fetchTitlePayload = (mangaId: string): Promise<string> =>
+  fetchText(apiUrl(`/manga/${mangaId}`, { _rsc: "1" }), { rsc: "1" });
+
+// No endpoint lists the detailed tags; each kind's page shows them as chips.
+export const fetchDetailedTags = async (kind: { id: number; slug: string }) =>
+  parseDetailedTags(cheerio.load(await fetchText(apiUrl(`/tags/${kind.id}-${kind.slug}`))));
+
+// A previous site's id redirects from `/title/{id}` to the title's current page.
+export const resolveTitleId = async (oldId: string): Promise<string> => {
+  const [response] = await Application.scheduleRequest({
+    url: `${BASE_URL}/title/${oldId}`,
+    method: "GET",
+  });
+  const location = Object.entries(response.headers).find(
+    ([key]) => key.toLowerCase() === "location",
+  )?.[1];
+  const id = /\/manga\/([0-9a-z]+)/.exec(location ?? response.url)?.[1];
+  if (!id) throw new Error(`Toonkotsu no longer lists the title ${oldId}`);
+  return id;
+};
+
+export const pageUrl = (chapterId: string, index: number) =>
+  `${IMAGE_URL}/api/page/${chapterId}/data/${index}`;

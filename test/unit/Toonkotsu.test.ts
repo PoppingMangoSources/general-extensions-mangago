@@ -2,39 +2,353 @@
 /* Copyright © 2026 Inkdex */
 
 import assert from "node:assert/strict";
-import { createCipheriv, randomBytes } from "node:crypto";
 import test from "node:test";
 
-import { decryptPage } from "../../src/Toonkotsu/utils";
+import * as cheerio from "cheerio";
 
-// The device's crypto.subtle has no AES-CTR, so the source decrypts pages in pure TypeScript.
-// Node's own AES-CTR is the oracle: the page counter is the nonce's first 8 bytes followed by
-// a 64-bit big-endian block index.
-const encrypt = (plain: Buffer, key: Buffer, nonce: Buffer): Buffer => {
-  const iv = Buffer.concat([nonce.subarray(0, 8), Buffer.alloc(8)]);
-  const cipher = createCipheriv(`aes-${key.length * 8}-ctr`, key, iv);
-  return Buffer.concat([cipher.update(plain), cipher.final()]);
+import type { Settings } from "../../src/Toonkotsu/models";
+import {
+  allows,
+  blockedGroupKeys,
+  creatorSlug,
+  fromChapterId,
+  parseChapters,
+  parseDetailedTags,
+  parseFlight,
+  parseMangaDetails,
+  parseMangaIdFromUrl,
+  toChapterId,
+  toFeaturedItem,
+} from "../../src/Toonkotsu/parsers";
+import { parseSlices } from "../../src/Toonkotsu/utils";
+
+const settings: Settings = {
+  ratings: ["safe", "suggestive"],
+  browse: ["safe", "suggestive"],
+  origins: ["ja", "ko", "zh", "en"],
+  native: false,
+  original: false,
+  tags: new Set(),
+  detailed: [],
+  publishers: new Set(),
 };
 
-for (const keyBytes of [16, 24, 32]) {
-  // An odd length exercises the partial final block; >256 blocks crosses the counter's byte boundary.
-  for (const length of [1, 15, 16, 17, 4096 + 7, 16 * 300 + 3]) {
-    void test(`decryptPage matches AES-${keyBytes * 8}-CTR for ${length} bytes`, () => {
-      const key = randomBytes(keyBytes);
-      const nonce = randomBytes(12);
-      const plain = randomBytes(length);
-      const cipherText = encrypt(plain, key, nonce);
-      const buffer = new ArrayBuffer(cipherText.length);
-      new Uint8Array(buffer).set(cipherText);
-      const result = Buffer.from(decryptPage(buffer, new Uint8Array(key), new Uint8Array(nonce)));
-      assert.ok(result.equals(plain));
-    });
-  }
-}
+const sourceManga = { mangaId: "wd84ze5xk", mangaInfo: {} } as never;
 
-void test("decryptPage rejects a nonce shorter than 8 bytes", () => {
-  assert.throws(
-    () => decryptPage(new ArrayBuffer(16), new Uint8Array(16), new Uint8Array(7)),
-    /fewer than 8 bytes/,
+void test("chapter ids swap the site's `~` for a character the app accepts, and back", () => {
+  const id = "wwzq61b2n~x~ub6ththpyyzj~ch0370.2";
+  assert.equal(toChapterId(id), "wwzq61b2n:x:ub6ththpyyzj:ch0370.2");
+  assert.equal(fromChapterId(toChapterId(id)), id);
+});
+
+void test("pasted links name the title, including the previous site's", () => {
+  assert.equal(parseMangaIdFromUrl("https://toonkotsu.com/manga/wd84ze5xk"), "wd84ze5xk");
+  assert.equal(
+    parseMangaIdFromUrl("https://toonkotsu.com/read/wd84ze5xk~x~abc~ch0001"),
+    "wd84ze5xk",
   );
+  assert.equal(parseMangaIdFromUrl("https://toonkotsu.com/title/ab1c2"), "ab1c2");
+  assert.equal(parseMangaIdFromUrl("Solo Leveling"), undefined);
+});
+
+void test("creator slugs keep letters and digits within each word", () => {
+  assert.equal(creatorSlug("Akio Tanaka"), "akio-tanaka");
+  assert.equal(creatorSlug("akio-tanaka"), "akio-tanaka");
+  assert.equal(creatorSlug("O'Malley, Bryan Lee"), "omalley-bryan-lee");
+});
+
+void test("a text row is skipped by its UTF-8 length, even with the next row on its line", () => {
+  const text = "日本語";
+  const payload = `1:T${(9).toString(16)},${text}2:{"id":"a","flag":"$undefined"}\n3:HL["x"]\n`;
+  assert.deepEqual(parseFlight(payload), [{ id: "a" }]);
+  assert.equal(text.length, 3);
+});
+
+void test("cards follow the ratings, types, blocked tags and blocked publishers", () => {
+  const card = { id: "a", title: "A", originalLanguage: "ko", tagNames: ["Action"] };
+  assert.ok(allows(card, settings));
+  assert.ok(!allows({ ...card, adult: true }, settings));
+  assert.ok(allows({ ...card, adult: true }, { ...settings, ratings: ["erotica"] }));
+  assert.ok(!allows(card, { ...settings, origins: ["ja"] }));
+  assert.ok(!allows(card, { ...settings, tags: new Set(["action"]) }));
+  assert.ok(
+    !allows({ ...card, publisher: "Tapas" }, { ...settings, publishers: new Set(["Tapas"]) }),
+  );
+  // The site reads any language it does not name as a comic.
+  assert.ok(allows({ ...card, originalLanguage: "fr" }, { ...settings, origins: ["en"] }));
+});
+
+void test("featured items carry rank and type above, genres below, rating and reads beside", () => {
+  const item = toFeaturedItem(
+    {
+      id: "a",
+      title: "A",
+      originalLanguage: "ko",
+      rating: 7.43,
+      follows: 22580,
+      tagNames: ["Gore", "Action", "Drama", "Fantasy", "Romance"],
+    },
+    settings,
+    new Set(["Action", "Drama", "Fantasy", "Romance"]),
+    3,
+  );
+  assert.deepEqual(item, {
+    type: "featuredCarouselItem",
+    mangaId: "a",
+    title: "A",
+    imageUrl: "https://toonkotsu.com/icon.png",
+    supertitle: "#3 • Manhwa",
+    summary: "Action • Drama • Fantasy",
+    infoItems: [
+      { symbol: "star.fill", text: "7.4" },
+      { symbol: "eye.fill", text: "22.6K" },
+    ],
+    contentRating: "SAFE",
+  });
+});
+
+const entry = (id: string, number: string | null, extra: object = {}) => ({
+  id: `wd84ze5xk~x~${id}`,
+  number,
+  pages: 10,
+  date: "2026-12-01T00:00:00Z",
+  groups: ["Group A"],
+  ...extra,
+});
+
+// The site lists chapters oldest first, as `/api/chapters` did on 2026-12-12.
+void test("chapters come newest first, with their volumes, groups and dates", () => {
+  const chapters = parseChapters(
+    {
+      chapters: [
+        entry("os", null, { title: "Special" }),
+        entry("c1", "1", { groups: ["Group A", "Group B"] }),
+        entry("c2", "2", { volume: "1", title: "Two" }),
+      ],
+    },
+    sourceManga,
+    { blocked: new Set(), deduplicate: false },
+  );
+  assert.deepEqual(
+    chapters.map(({ chapterId, chapNum, volume, title, version, sortingIndex }) => [
+      chapterId,
+      chapNum,
+      volume,
+      title,
+      version,
+      sortingIndex,
+    ]),
+    [
+      ["wd84ze5xk:x:c2", 2, 1, "Two", "Group A", 3],
+      ["wd84ze5xk:x:c1", 1, 0, undefined, "Group A & Group B", 2],
+      ["wd84ze5xk:x:os", 0, 0, "Special", "Group A", 1],
+    ],
+  );
+  assert.equal(chapters[0]?.publishDate?.toISOString(), "2026-12-01T00:00:00.000Z");
+});
+
+void test("deduplicating keeps the site's first upload, or another group's when it is blocked", () => {
+  const response = {
+    chapters: [
+      entry("a1", "1", { alt: true }),
+      entry("b1", "1", { groups: ["Group B (Official)"] }),
+      entry("b2", "2", { groups: ["Group B"], alt: true }),
+      entry("a2", "2"),
+    ],
+  };
+  const ids = (blocked: string[], deduplicate: boolean) =>
+    parseChapters(response, sourceManga, { blocked: blockedGroupKeys(blocked), deduplicate }).map(
+      ({ chapterId }) => chapterId.split(":").pop(),
+    );
+  assert.deepEqual(ids([], true), ["a2", "b1"]);
+  assert.deepEqual(ids(["group b"], true), ["a2", "a1"]);
+  assert.deepEqual(ids(["Group B"], false), ["a2", "a1"]);
+});
+
+void test("a joint credit is hidden only when every group in it is blocked", () => {
+  const response = { chapters: [entry("x", "1", { groups: ["Group A & Group B"] })] };
+  const count = (blocked: string[]) =>
+    parseChapters(response, sourceManga, { blocked: blockedGroupKeys(blocked), deduplicate: false })
+      .length;
+  assert.equal(count(["Group A"]), 1);
+  assert.equal(count(["Group A", "Group B"]), 0);
+});
+
+void test("numbering that restarts each volume keeps the same number in two volumes", () => {
+  const chapters = parseChapters(
+    {
+      numbersReset: true,
+      chapters: [
+        entry("v1c1", "1", { volume: "1" }),
+        entry("v1c2", "2.5", { volume: "1" }),
+        entry("v2c1", "1", { volume: "2" }),
+        entry("v2c2", "2.5", { volume: "2" }),
+        entry("next", "1"),
+      ],
+    },
+    sourceManga,
+    { blocked: new Set(), deduplicate: true },
+  );
+  // The app would otherwise group each volume's chapter 1 as versions of one chapter.
+  assert.deepEqual(
+    chapters.map(({ chapNum, volume }) => [chapNum, volume]),
+    [
+      [1.003, 0],
+      [2.5002, 2],
+      [1.002, 2],
+      [2.5, 1],
+      [1, 1],
+    ],
+  );
+});
+
+void test("numbers that do not restart keep their value in every volume", () => {
+  const chapters = parseChapters(
+    { chapters: [entry("a", "1", { volume: "1" }), entry("b", "1", { volume: "2" })] },
+    sourceManga,
+    { blocked: new Set(), deduplicate: false },
+  );
+  assert.deepEqual(
+    chapters.map(({ chapNum }) => chapNum),
+    [1, 1],
+  );
+});
+
+void test("the title page payload gives the card, its tags and its staff", () => {
+  const card = {
+    id: "wd84ze5xk",
+    title: "Gamecock",
+    native: "軍鶏",
+    authors: ["Akio Tanaka"],
+    artists: ["Akio Tanaka"],
+    status: "completed",
+    rating: 7.72,
+    follows: 574,
+    originalLanguage: "ja",
+    tagNames: ["Action", "Sports", "Sports"],
+    editions: { o: "287bc740" },
+  };
+  const staff = [
+    "$",
+    "ul",
+    null,
+    {
+      "aria-label": "Staff",
+      children: [
+        [
+          "$",
+          "li",
+          null,
+          {
+            children: [
+              ["$", "img", null, { src: "/api/portrait/wd84ze5xk/s0" }],
+              ["$", "a", null, { href: "/author/akio-tanaka", children: "Akio Tanaka" }],
+              ["$", "span", null, { children: "Story & Art" }],
+            ],
+          },
+        ],
+      ],
+    },
+  ];
+  const payload = [
+    `1:${JSON.stringify({ card })}`,
+    `2:${JSON.stringify({ id: card.id, contentRating: "suggestive", rank: { place: 12 } })}`,
+    `3:${JSON.stringify({ text: " A synopsis. " })}`,
+    `4:${JSON.stringify({
+      tags: [
+        { name: "Boxing", spoiler: false },
+        { name: "Twist", spoiler: true },
+      ],
+    })}`,
+    `5:${JSON.stringify(staff)}`,
+  ].join("\n");
+  const { mangaId, mangaInfo } = parseMangaDetails(payload, card.id, {
+    settings,
+    spoilers: false,
+    tags: [{ id: "1", name: "Action", group: "genre" }],
+    covers: [],
+  });
+  assert.equal(mangaId, card.id);
+  assert.equal(mangaInfo.primaryTitle, "Gamecock");
+  assert.deepEqual(mangaInfo.secondaryTitles, ["軍鶏"]);
+  assert.equal(mangaInfo.synopsis, "A synopsis.");
+  assert.equal(mangaInfo.contentRating, "MATURE");
+  assert.equal(mangaInfo.rating, 0.772);
+  assert.equal(mangaInfo.isWebtoon, false);
+  assert.equal(
+    mangaInfo.thumbnailUrl,
+    "https://img.toonkotsu.com/api/cover/wd84ze5xk/ed-o-287bc740.webp?s=512",
+  );
+  assert.deepEqual(mangaInfo.additionalInfo, { Rank: "#12", Reads: "574" });
+  assert.deepEqual(
+    mangaInfo.tagGroups?.map(({ id, tags }) => [id, tags.map(({ title }) => title)]),
+    [
+      ["genre", ["Action"]],
+      ["theme", ["Sports"]],
+      ["detailed", ["Boxing"]],
+    ],
+  );
+  assert.deepEqual(mangaInfo.extras, [
+    {
+      type: "staff",
+      id: "author",
+      title: "Staff",
+      items: [
+        {
+          id: "akio-tanaka",
+          staff: {
+            title: "Akio Tanaka",
+            imageUrl: "https://img.toonkotsu.com/api/portrait/wd84ze5xk/s0",
+            subtitle: "Story & Art",
+          },
+        },
+      ],
+    },
+  ]);
+});
+
+void test("a title the site does not have is an error, not an empty page", () => {
+  assert.throws(
+    () =>
+      parseMangaDetails('1:{"error":true}', "wd84ze5xk", {
+        settings,
+        spoilers: false,
+        tags: [],
+        covers: [],
+      }),
+    /did not return this title/,
+  );
+});
+
+void test("a tall page draws every shifted copy before the slices it copies", () => {
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="3000">',
+    '<image id="s0" x="0" y="0" width="800" height="1500" href="data:image/webp;base64,AAA"/>',
+    '<image id="s1" x="0" y="1500" width="800" height="1500" href="data:image/webp;base64,BBB"/>',
+    '<use href="#s0" y="2"/>',
+    "</svg>",
+  ].join("");
+  const { width, height, draws } = parseSlices(svg);
+  assert.equal(width, 800);
+  assert.equal(height, 3000);
+  assert.deepEqual(
+    draws.map(({ id, y, href }) => [id, y, href]),
+    [
+      ["s0", 2, "data:image/webp;base64,AAA"],
+      ["s0", 0, "data:image/webp;base64,AAA"],
+      ["s1", 1500, "data:image/webp;base64,BBB"],
+    ],
+  );
+});
+
+void test("detailed tags are read from their kind's chips", () => {
+  const html = [
+    '<a data-baka-link="12" data-rated="0"><span class="tag-name">Rock &amp; Roll</span></a>',
+    '<a data-baka-link="13" data-rated="2"><span class="tag-name"> Nudity </span></a>',
+    '<a data-baka-link="14" data-rated="0"></a>',
+  ].join("");
+  assert.deepEqual(parseDetailedTags(cheerio.load(html)), [
+    { id: "12", rated: 0, title: "Rock & Roll" },
+    { id: "13", rated: 2, title: "Nudity" },
+  ]);
 });

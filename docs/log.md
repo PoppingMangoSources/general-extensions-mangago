@@ -77,3 +77,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   flags lowercase keys. src/tests/suite.ts was regenerated from the new template.
 - 2026-11-22: Inherited backlog (a spaced name or custom test file the base already had) is now a
   checker note, not a failure; LuaComic's title page label is Title Case.
+- 2026-12-12: Toonkotsu's page rewritten for the rebuilt site: JSON API, legacy title id redirects,
+  chapter id mapping and SVG page stitching; device checks still owed are listed.

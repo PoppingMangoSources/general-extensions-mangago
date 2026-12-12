@@ -3,38 +3,34 @@
 
 import {
   ContentRating,
-  URL,
   type Chapter,
   type DiscoverSectionItem,
+  type MangaInfoExtra,
   type SearchResultItem,
   type SourceManga,
   type Tag,
   type TagSection,
 } from "@paperback/types";
+import type { CheerioAPI } from "cheerio";
 
+import { formatCount, formatListingSubtitle } from "../utils/listings";
 import {
-  CONTENT_TAGS,
-  DOMAIN,
-  FORMAT_TAGS,
-  PORNOGRAPHIC_TAGS,
-  STATUS_NAMES,
+  BASE_URL,
+  IMAGE_URL,
+  STATUS_OPTIONS,
   TAG_GROUPS,
-  THEME_TAGS,
-  UNLISTED_TAGS,
-  type ChapterRelease,
+  TYPE_OPTIONS,
+  type Card,
   type ChapterEntry,
-  type ContentRatingId,
-  type FacetsResponse,
-  type LatestResponse,
-  type ReaderKeyResponse,
-  type Series,
-  type SeriesResponse,
+  type ChaptersResponse,
+  type DetailedTag,
+  type Editions,
+  type LatestChapter,
+  type Settings,
+  type SiteTag,
 } from "./models";
-import { encodePageUrl } from "./network";
-import { decodeBase64Url, unwrapPageKey, type ReaderKey } from "./utils";
 
-// A tag id is the name percent-encoded so it passes Paperback's id rules and decodes back to the
-// name the browse filters expect. encodeURIComponent leaves !'*~ alone, and Paperback rejects them.
+// Tag names carry characters ids may not, so ids are the encoded name, as they were before.
 export const toTagId = (name: string): string =>
   encodeURIComponent(name).replace(
     /[!'*~]/g,
@@ -49,557 +45,516 @@ export const fromTagId = (id: string): string => {
   }
 };
 
-const HID_REGEX = /^[a-z][0-9a-z]{4}$/;
+// The previous site's ids, which the site still redirects to the title's current page.
+export const OLD_ID_REGEX = /^[a-z][0-9a-z]{4}$/;
 
-export const parseMangaIdFromUrl = (value: string): string | undefined => {
-  const hid = value.match(
-    /^(?:https?:\/\/)?toonkotsu\.com\/title\/([a-z][0-9a-z]{4})(?:[-/?#]|$)/i,
-  )?.[1];
-  return hid && HID_REGEX.test(hid) ? hid : undefined;
+// Chapter ids join their parts with `~`, which the app does not accept in an id.
+export const toChapterId = (id: string) => id.replaceAll("~", ":");
+export const fromChapterId = (id: string) => id.replaceAll(":", "~");
+
+// The site finds a creator by slug, keeping only letters and digits within each word.
+export const creatorSlug = (name = "") =>
+  name
+    .split(/[\s-]+/)
+    .map((word) => word.replace(/[^0-9a-z]/gi, "").toLowerCase())
+    .filter(Boolean)
+    .join("-");
+
+export const parseMangaIdFromUrl = (text: string) =>
+  /toonkotsu\.com\/(?:manga|read|title)\/([0-9a-z]+)/i.exec(text)?.[1]?.toLowerCase();
+
+// The site reads any original language it does not name as a comic.
+const originOf = (card: Card) =>
+  ["ja", "ko", "zh"].find((origin) => card.originalLanguage?.startsWith(origin)) ?? "en";
+
+const typeOf = (card: Card) =>
+  TYPE_OPTIONS.find(({ origin }) => origin === originOf(card))?.title ?? "";
+
+// Cards flag erotica and pornographic titles alike as adult.
+export const allows = (card: Card, settings: Settings): boolean =>
+  (card.adult
+    ? settings.ratings.includes("erotica") || settings.ratings.includes("pornographic")
+    : settings.ratings.includes(card.suggestive ? "suggestive" : "safe")) &&
+  settings.origins.includes(originOf(card)) &&
+  !(card.tagNames ?? []).some((tag) => settings.tags.has(tag.toLowerCase())) &&
+  !(card.publisher && settings.publishers.has(card.publisher));
+
+const contentRatingOf = (card: Card) =>
+  card.adult
+    ? ContentRating.ADULT
+    : card.suggestive
+      ? ContentRating.MATURE
+      : ContentRating.EVERYONE;
+
+// Covers are bare file names; an edition the reader did not choose stands in for a missing one.
+const coverUrl = (card: Card, settings: Settings, editions = card.editions) => {
+  const english = editions?.e ? `ed-e-${editions.e}.webp` : undefined;
+  const original = editions?.o ? `ed-o-${editions.o}.webp` : undefined;
+  const file = (settings.original ? (original ?? english) : (english ?? original)) ?? card.cover;
+  return file ? `${IMAGE_URL}/api/cover/${card.id}/${file}?s=512` : `${BASE_URL}/icon.png`;
 };
 
-const COVER_SIZE_REGEX = /\/(?:220|460|720)\.webp$/;
+const titleOf = (card: Card, settings: Settings) =>
+  (settings.native && card.native?.trim()) || card.title;
 
-const toAbsoluteUrl = (path: string): string =>
-  path.startsWith("http") ? path : `${DOMAIN}${path.startsWith("/") ? "" : "/"}${path}`;
+const chapterNumber = (label?: string | null) => /[\d.]+/.exec(label ?? "")?.[0];
 
-const parseCoverUrl = (cover: string | null | undefined, size: 460 | 720 = 460): string =>
-  cover
-    ? toAbsoluteUrl(cover).replace(COVER_SIZE_REGEX, `/${size}.webp`)
-    : `${DOMAIN}/images/cover.webp`;
+const subtitleOf = (card: Card) =>
+  formatListingSubtitle({
+    chapter: chapterNumber(card.latest?.label),
+    chapterCount: card.latest ? undefined : card.chapters,
+    rating: card.rating ? card.rating.toFixed(1) : undefined,
+  });
 
-// The site's own rating ladder: a series flagged adult or tagged Hentai is pornographic, Smut or
-// Adult is erotica, Ecchi or Mature is suggestive.
-export const parseRatingId = (series: Series): ContentRatingId => {
-  const tags = series.tags ?? [];
-  if (series.adult || tags.includes("Hentai")) return "pornographic";
-  if (tags.some((tag) => tag === "Smut" || tag === "Adult")) return "erotica";
-  if (tags.some((tag) => tag === "Ecchi" || tag === "Mature")) return "suggestive";
-  return "safe";
-};
-
-const toContentRating = (rating: ContentRatingId): ContentRating => {
-  switch (rating) {
-    case "safe":
-      return ContentRating.EVERYONE;
-    case "suggestive":
-      return ContentRating.MATURE;
-    default:
-      return ContentRating.ADULT;
-  }
-};
-
-const cleanText = (value: string | null | undefined): string =>
-  Application.decodeHTMLEntities(value ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-// Scores are out of 100.
-const scoreOutOfTen = (score: number | null | undefined): number | undefined =>
-  score && score > 0 ? score / 10 : undefined;
-
-const formatCount = (count: number): string =>
-  count >= 1000 ? `${Number((count / 1000).toFixed(1))}K` : String(count);
-
-const formatChapterNumber = (value: number): string => String(Number(value.toFixed(2)));
-
-// A oneshot is numbered 0 and labelled as such, so its label reads better than "Ch. 0".
-const chapterSubtitle = (series: Series): string | undefined => {
-  const number = series.latest?.n;
-  const label = cleanText(series.latest?.label);
-  if (number === 0 && label && !/\d/.test(label)) return label;
-  if (typeof number === "number") return `Ch. ${formatChapterNumber(number)}`;
-  return series.chapters ? `${series.chapters} Chapters` : undefined;
-};
-
-const baseItem = (series: Series, mangaId: string) => ({
-  mangaId,
-  title: cleanText(series.title),
-  imageUrl: parseCoverUrl(series.cover),
-  contentRating: toContentRating(parseRatingId(series)),
+export const toCarouselItem = (
+  card: Card,
+  settings: Settings,
+  type: "simpleCarouselItem" | "prominentCarouselItem",
+): DiscoverSectionItem => ({
+  type,
+  mangaId: card.id,
+  title: titleOf(card, settings),
+  imageUrl: coverUrl(card, settings),
+  subtitle: subtitleOf(card),
+  contentRating: contentRatingOf(card),
 });
 
-const withMangaId = <T>(series: Series, build: (mangaId: string) => T): T[] =>
-  series.hid && HID_REGEX.test(series.hid) ? [build(series.hid)] : [];
-
-export const toFeaturedItems = (items: { series: Series; rank: number }[]): DiscoverSectionItem[] =>
-  items.flatMap(({ series, rank }) =>
-    withMangaId(series, (mangaId): DiscoverSectionItem => {
-      const score = scoreOutOfTen(series.score);
-      const subtitle = chapterSubtitle(series);
-      const infoItems = [
-        ...(score === undefined ? [] : [{ symbol: "star.fill", text: score.toFixed(1) }]),
-        ...(series.count
-          ? [{ symbol: "eye.fill", text: `${formatCount(series.count)} reads` }]
-          : subtitle
-            ? [{ symbol: "book.fill", text: subtitle }]
-            : []),
-      ];
-      return {
-        type: "featuredCarouselItem",
-        ...baseItem(series, mangaId),
-        supertitle: [`#${rank}`, series.type, subtitle].filter(Boolean).join(" • "),
-        summary: cleanText(series.description) || undefined,
-        infoItems:
-          infoItems.length === 2
-            ? [infoItems[0]!, infoItems[1]!]
-            : infoItems.length === 1
-              ? [infoItems[0]!]
-              : undefined,
-      };
-    }),
-  );
-
-export const toCarouselItems = (
-  items: Series[],
-  type: "prominentCarouselItem" | "simpleCarouselItem",
-): DiscoverSectionItem[] =>
-  items.flatMap((series) =>
-    withMangaId(series, (mangaId) => ({
-      type,
-      ...baseItem(series, mangaId),
-      subtitle: chapterSubtitle(series),
-    })),
-  );
-
-export const toSearchResults = (items: Series[]): SearchResultItem[] =>
-  items.flatMap((series) =>
-    withMangaId(series, (mangaId) => ({
-      ...baseItem(series, mangaId),
-      subtitle: chapterSubtitle(series),
-    })),
-  );
-
-// A label reads "Chapter 12: Title [Group]"; the bracketed group and the bare number are not part
-// of the title.
-const parseLabel = (release: ChapterRelease, number?: number | null) => {
-  let label = cleanText(release.label);
-  const bracket = /\s*\[([^\]]+)\]\s*$/.exec(label);
-  const bracketGroup = bracket?.[1]?.trim();
-  if (bracket) label = label.slice(0, bracket.index).trim();
-  const numbered = /^(?:[A-Za-z]+\.?)?\s*#?\s*[\d.]+\s*(?:[:\-–—.|]\s*(.*))?$/.exec(label);
-  const title = (numbered ? numbered[1] : label)?.trim();
-  const group = cleanText(release.group?.name) || bracketGroup;
-  const bare = title?.replace(/^(?:chapter|ch\.?|episode|ep\.?)\s*#?\s*/i, "");
-  const isNumber = number != null && bare !== undefined && bare !== "" && Number(bare) === number;
+// Only the rankings say which of a title's tags are genres.
+export const toFeaturedItem = (
+  card: Card,
+  settings: Settings,
+  genres: Set<string>,
+  rank?: number,
+): DiscoverSectionItem => {
+  const reads = formatCount(card.follows ?? undefined);
+  const [first, second] = [
+    ...(card.rating ? [{ symbol: "star.fill", text: card.rating.toFixed(1) }] : []),
+    ...(reads ? [{ symbol: "eye.fill", text: reads }] : []),
+  ];
+  const summary = (card.genres ?? (card.tagNames ?? []).filter((tag) => genres.has(tag)))
+    .slice(0, 3)
+    .join(" • ");
+  const supertitle = [rank ? `#${rank}` : "", typeOf(card)].filter(Boolean).join(" • ");
   return {
-    title: title && !isNumber && title.toLowerCase() !== group?.toLowerCase() ? title : undefined,
-    group,
+    type: "featuredCarouselItem",
+    mangaId: card.id,
+    title: titleOf(card, settings),
+    imageUrl: coverUrl(card, settings),
+    ...(supertitle && { supertitle }),
+    ...(summary && { summary }),
+    ...(first && { infoItems: second ? [first, second] : [first] }),
+    contentRating: contentRatingOf(card),
   };
 };
 
-export const toLatestItems = (items: LatestResponse["items"]): DiscoverSectionItem[] =>
-  items.flatMap(({ chapter, series }) =>
-    withMangaId(series, (mangaId): DiscoverSectionItem => {
-      const { group } = parseLabel(chapter, chapter.n);
-      const number =
-        typeof chapter.n === "number" ? `Ch. ${formatChapterNumber(chapter.n)}` : undefined;
-      return {
-        type: "chapterUpdatesCarouselItem",
-        ...baseItem(series, mangaId),
-        chapterId: String(chapter.id),
-        subtitle: [number, group].filter(Boolean).join(" • ") || undefined,
-        publishDate: chapter.at ? new Date(chapter.at) : undefined,
-      };
-    }),
-  );
+export const toChapterUpdateItem = (
+  card: Card,
+  settings: Settings,
+  chapter: LatestChapter,
+): DiscoverSectionItem => ({
+  type: "chapterUpdatesCarouselItem",
+  mangaId: card.id,
+  chapterId: toChapterId(chapter.id),
+  title: titleOf(card, settings),
+  imageUrl: coverUrl(card, settings),
+  ...(chapter.label && { subtitle: chapter.label }),
+  ...(chapter.date && { publishDate: new Date(chapter.date) }),
+  contentRating: contentRatingOf(card),
+});
 
-const tagGroupId = (name: string, category: string | null | undefined): string => {
-  if (category || THEME_TAGS.has(name)) return "themes";
-  if (CONTENT_TAGS.has(name)) return "content";
-  return FORMAT_TAGS.has(name) ? "format" : "genres";
-};
+export const toSearchResult = (card: Card, settings: Settings): SearchResultItem => ({
+  mangaId: card.id,
+  title: titleOf(card, settings),
+  imageUrl: coverUrl(card, settings),
+  subtitle: subtitleOf(card),
+  contentRating: contentRatingOf(card),
+});
 
-// Hentai, Adult and Smut are offered once erotica is allowed, and tags the catalogue flags adult
-// only with pornographic titles, as the site does.
-export const parseTagGroups = (facets: FacetsResponse, ratings: string[]): TagSection[] => {
-  const groups = new Map<string, Tag[]>();
-  for (const facet of facets.genres ?? []) {
-    if (UNLISTED_TAGS.has(facet.name) || facet.category === "Demographic") continue;
-    if (facet.isAdult && !ratings.includes("pornographic")) continue;
-    if (
-      PORNOGRAPHIC_TAGS.has(facet.name) &&
-      !ratings.includes("erotica") &&
-      !ratings.includes("pornographic")
-    ) {
+// The payload's JSON rows, one `id:json` per line. A text row, `id:T<hex>,…`, is that many UTF-8
+// bytes with no newline after it, so the row that follows starts on the same line.
+export const parseFlight = (payload: string): unknown[] => {
+  const rows: unknown[] = [];
+  let at = 0;
+  while (at < payload.length) {
+    const colon = payload.indexOf(":", at);
+    if (colon < 0) break;
+    if (payload[colon + 1] === "T") {
+      const comma = payload.indexOf(",", colon);
+      let left = Number.parseInt(payload.slice(colon + 2, comma), 16);
+      at = comma + 1;
+      while (left > 0 && at < payload.length) {
+        const code = payload.codePointAt(at) ?? 0;
+        left -= code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+        at += code < 0x10000 ? 1 : 2;
+      }
       continue;
     }
-    const id = tagGroupId(facet.name, facet.category);
-    groups.set(id, [...(groups.get(id) ?? []), { id: toTagId(facet.name), title: facet.name }]);
+    const newline = payload.indexOf("\n", colon);
+    const end = newline < 0 ? payload.length : newline;
+    try {
+      // A missing value is written as `$undefined`, which would read as a set flag.
+      rows.push(
+        JSON.parse(payload.slice(colon + 1, end), (_, value: unknown) =>
+          value === "$undefined" ? undefined : value,
+        ),
+      );
+    } catch {
+      // A hint row, such as `:HL[…]`.
+    }
+    at = end + 1;
   }
-  return TAG_GROUPS.flatMap(({ id, title }) => {
-    const tags = groups.get(id)?.sort((a, b) => a.title.localeCompare(b.title)) ?? [];
-    return tags.length ? [{ id, title, tags }] : [];
-  });
+  return rows;
 };
 
-const DEMOGRAPHICS = new Set(["Shounen", "Shoujo", "Seinen", "Josei"]);
+type Node = Record<string, unknown>;
+
+const isNode = (value: unknown): value is Node =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const findAll = (rows: unknown[], matches: (node: Node) => boolean): Node[] => {
+  const found: Node[] = [];
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(visit);
+    else if (isNode(value)) {
+      if (matches(value)) found.push(value);
+      Object.values(value).forEach(visit);
+    }
+  };
+  rows.forEach(visit);
+  return found;
+};
+
+// Elements are `["$", type, key, props]`, and `$`-strings point elsewhere in the payload.
+const textOf = (value: unknown): string => {
+  if (typeof value === "string") return value.startsWith("$") ? "" : value;
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    return value[0] === "$"
+      ? textOf((value[3] as Node | undefined)?.children)
+      : value.map(textOf).join("");
+  }
+  return isNode(value) ? textOf(value.children) : "";
+};
+
+const elements = (value: unknown, type: string): Node[] => {
+  const found: Node[] = [];
+  const visit = (node: unknown): void => {
+    if (!Array.isArray(node)) {
+      if (isNode(node)) Object.values(node).forEach(visit);
+      return;
+    }
+    if (node[0] === "$" && node[1] === type && isNode(node[3])) found.push(node[3]);
+    node.forEach(visit);
+  };
+  visit(value);
+  return found;
+};
+
+// The details list, keyed by its terms. A term appears twice, and only the first is whole.
+const detailRows = (rows: unknown[]) => {
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    const values = elements(row, "dd").map(textOf);
+    elements(row, "dt").forEach((term, index) => {
+      const key = textOf(term);
+      const value = values[index]?.trim();
+      if (key && value && !result.has(key)) result.set(key, value);
+    });
+  }
+  return result;
+};
+
+const DETAIL_ROWS = [
+  "First published",
+  "In its country",
+  "Original publisher",
+  "English publisher",
+  "Magazine",
+  "Adapted from",
+];
+
+const titleCase = (text: string) => text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+
+// The site's rule for showing a rated tag, where 1 is suggestive and 2 is adult.
+export const showsRated = (rated: number, ratings: string[]) =>
+  (rated < 2 || ratings.includes("erotica") || ratings.includes("pornographic")) &&
+  (rated < 1 || ratings.includes("suggestive"));
+
+export const parseDetailedTags = ($: CheerioAPI): DetailedTag[] =>
+  $("[data-baka-link]")
+    .toArray()
+    .map((chip) => ({
+      id: $(chip).attr("data-baka-link") ?? "",
+      rated: Number($(chip).attr("data-rated") ?? 0),
+      title: $(chip).find(".tag-name").text().trim(),
+    }))
+    .filter((tag) => tag.id && tag.title);
+
+export interface DetailsOptions {
+  settings: Settings;
+  spoilers: boolean;
+  tags: SiteTag[];
+  covers: string[];
+}
 
 export const parseMangaDetails = (
-  { series }: SeriesResponse,
-  mangaId: string,
-  facets: FacetsResponse,
+  payload: string,
+  contentId: string,
+  { settings, spoilers, tags, covers }: DetailsOptions,
 ): SourceManga => {
-  const primaryTitle = cleanText(series.title);
+  const rows = parseFlight(payload);
+  const find = (matches: (node: Node) => boolean) => findAll(rows, matches)[0];
+  // Only the title's own card carries its credits. A missing title is a 200 error page.
+  const card = findAll(rows, (node) => node.id === contentId).find(
+    (node): node is Node & Card => Array.isArray(node.authors) && typeof node.title === "string",
+  );
+  if (!card) throw new Error("Toonkotsu did not return this title.");
+  // The title's state appears more than once, and only one copy carries its rank.
+  const states = findAll(
+    rows,
+    (node) => node.id === contentId && typeof node.contentRating === "string",
+  );
+  const state = states.find((node) => isNode(node.rank)) ?? states[0];
+  const editions = find((node) => node.mangaId === contentId && isNode(node.editions))?.editions as
+    | Editions
+    | undefined;
+  const synopsis = find((node) => Object.keys(node).length === 1 && typeof node.text === "string")
+    ?.text as string | undefined;
+  const detailed = (find(
+    (node) => Array.isArray(node.tags) && isNode(node.tags[0]) && "spoiler" in node.tags[0],
+  )?.tags ?? []) as { name: string; spoiler?: boolean; rated?: number }[];
+  const labelled = (label: string) => find((node) => node["aria-label"] === label);
+
+  const title = titleOf(card, settings);
+  // Each name is the last of its row's spans, after the one holding its language's flag.
+  const names = elements(labelled("Also known as"), "li").map((item) => {
+    const spans = elements(item, "span");
+    return textOf(spans[spans.length - 1]?.children);
+  });
   const secondaryTitles = [
-    ...new Set(
-      [series.titles?.english, series.titles?.romaji, series.titles?.native, ...(series.alt ?? [])]
-        .map(cleanText)
-        .filter((title) => title && title !== primaryTitle),
-    ),
-  ];
-  const spoilers = new Set(series.spoilerTags ?? []);
-  const categories = new Map((facets.genres ?? []).map((facet) => [facet.name, facet.category]));
-  const tags = (series.tags ?? []).filter((tag) => !UNLISTED_TAGS.has(tag) && !spoilers.has(tag));
-  const demographic = (series.tags ?? []).find((tag) => DEMOGRAPHICS.has(tag));
-  // Most titles have no banner but carry the wide hero image the site shows in its place.
-  const banner = series.banner || series.hero;
-  const authors = (series.authors ?? []).map(cleanText).filter(Boolean).join(", ");
+    ...new Set([card.title, card.native, card.altTitle, ...names].map((name) => name?.trim())),
+  ].filter((name): name is string => Boolean(name) && name !== title);
+
+  const rated = typeof state?.contentRating === "string" ? state.contentRating : "";
+  const contentRating =
+    rated === "erotica" || rated === "pornographic"
+      ? ContentRating.ADULT
+      : rated === "suggestive"
+        ? ContentRating.MATURE
+        : rated
+          ? ContentRating.EVERYONE
+          : contentRatingOf(card);
+
+  const additionalInfo: Record<string, string> = {};
+  const rank = (state?.rank as { place?: number } | undefined)?.place;
+  if (rank) additionalInfo["Rank"] = `#${rank}`;
+  const reads = formatCount(card.follows ?? undefined);
+  if (reads) additionalInfo["Reads"] = reads;
+  if (card.year) additionalInfo["Year"] = String(card.year);
+  if (card.demographic && card.demographic !== "none") {
+    additionalInfo["Demographic"] = titleCase(card.demographic);
+  }
+  const facts = detailRows(rows);
+  for (const term of DETAIL_ROWS) {
+    const value = facts.get(term);
+    if (value) additionalInfo[titleCase(term)] = value;
+  }
+
+  const groupOf = new Map(tags.map((tag) => [tag.name.toLowerCase(), tag.group]));
+  const toTag = (name: string): Tag => ({ id: toTagId(name), title: name });
+  const tagGroups: TagSection[] = TAG_GROUPS.map(({ id, title: groupTitle }) => ({
+    id,
+    title: groupTitle,
+    // The site lists a tag that belongs to two of its groups twice.
+    tags: [...new Map((card.tagNames ?? []).map((tag) => [tag.toLowerCase(), tag])).values()]
+      .filter((tag) => (groupOf.get(tag.toLowerCase()) ?? "theme") === id)
+      .map(toTag),
+  }));
+  tagGroups.push({
+    id: "detailed",
+    title: "Detailed Tags",
+    tags: detailed
+      .filter((tag) => (spoilers || !tag.spoiler) && showsRated(tag.rated ?? 0, settings.ratings))
+      .map(({ name }) => toTag(name)),
+  });
+
+  const staff = elements(labelled("Staff"), "li").flatMap((item) => {
+    const spans = elements(item, "span").map((span) => textOf(span.children));
+    const link = elements(item, "a")[0];
+    const name = textOf(link?.children) || spans[0] || "";
+    const role = spans[spans.length - 1];
+    const portrait = elements(item, "img")[0]?.src;
+    const href = typeof link?.href === "string" ? link.href : "";
+    const slug = /\/author\/([0-9a-z-]+)/.exec(href)?.[1];
+    return name
+      ? [
+          {
+            // Whichever of id and name the app fills in, the search reads the same creator.
+            id: slug ?? creatorSlug(name),
+            staff: {
+              title: name,
+              imageUrl: typeof portrait === "string" ? `${IMAGE_URL}${portrait}` : "",
+              ...(role && role !== name && { subtitle: role }),
+            },
+          },
+        ]
+      : [];
+  });
+  // The staff section's id names the search field a tapped name fills in.
+  const extras: MangaInfoExtra[] = staff.length
+    ? [{ type: "staff", id: "author", title: "Staff", items: staff }]
+    : [];
+
+  const related = find((node) => Array.isArray(node.groups) && "collections" in node);
+  for (const group of (related?.groups ?? []) as {
+    key?: string;
+    label?: string;
+    items?: { manga?: Card; relation?: string }[];
+  }[]) {
+    const items = (group.items ?? []).flatMap(({ manga, relation }) =>
+      manga?.id && allows(manga, settings)
+        ? [
+            {
+              id: manga.id,
+              title: titleOf(manga, settings),
+              imageUrl: coverUrl(manga, settings),
+              ...(relation && { subtitle: titleCase(relation.replaceAll("_", " ")) }),
+            },
+          ]
+        : [],
+    );
+    if (items.length) {
+      extras.push({
+        type: "relation",
+        id: toTagId(group.key ?? group.label ?? String(extras.length)),
+        title: group.label ?? "Similar Titles",
+        items,
+      });
+    }
+  }
+
+  const origin = originOf(card);
+  const thumbnailUrl = coverUrl(card, settings, editions ?? card.editions);
   return {
-    mangaId,
+    mangaId: contentId,
     mangaInfo: {
-      primaryTitle,
+      primaryTitle: title,
       secondaryTitles,
-      thumbnailUrl: parseCoverUrl(series.cover, 720),
-      bannerUrl: banner ? toAbsoluteUrl(banner) : undefined,
-      synopsis: cleanText(series.description),
-      contentRating: toContentRating(parseRatingId(series)),
-      isWebtoon: /^(?:manhwa|manhua|webtoon)$/i.test(series.type ?? ""),
-      status: series.status ? (STATUS_NAMES[series.status] ?? series.status) : undefined,
-      author: authors || undefined,
-      artist: authors || undefined,
-      rating: series.score ? Math.round(series.score) / 100 : undefined,
-      tagGroups: [
-        ...TAG_GROUPS.flatMap(({ id, title }) => {
-          const groupTags = tags.filter((tag) => tagGroupId(tag, categories.get(tag)) === id);
-          return groupTags.length
-            ? [{ id, title, tags: groupTags.map((tag) => ({ id: toTagId(tag), title: tag })) }]
-            : [];
-        }),
-        ...(demographic
-          ? [
-              {
-                id: "demographics",
-                title: "Demographic",
-                tags: [{ id: demographic.toLowerCase(), title: demographic }],
-              },
-            ]
-          : []),
-      ],
-      shareUrl: `${DOMAIN}/title/${mangaId}${series.slug ? `-${series.slug}` : ""}`,
+      thumbnailUrl,
+      synopsis: synopsis?.trim() ?? "",
+      contentRating,
+      status:
+        STATUS_OPTIONS.find(({ id }) => id === card.status)?.title ?? card.status ?? undefined,
+      author: (card.authors ?? []).join(", "),
+      artist: (card.artists ?? []).join(", "),
+      ...(card.rating && { rating: card.rating / 10 }),
+      // The site's type is the original language: Manhwa and Manhua read as long strips.
+      isWebtoon: origin === "ko" || origin === "zh",
+      tagGroups: tagGroups.filter(({ tags: groupTags }) => groupTags.length),
+      additionalInfo,
+      artworkUrls: covers.map((file) => `${IMAGE_URL}/api/cover/${contentId}/${file}?s=512`),
+      extras,
+      shareUrl: `${BASE_URL}/manga/${contentId}`,
     },
   };
 };
 
-const parseChapterNumber = (value: string | number | null | undefined): number | undefined => {
-  if (value == null || String(value).trim() === "") return undefined;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : undefined;
-};
+// Without its official mark, a group's name is what the site's block list matches.
+const groupKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/\s*\(official\)$/, "")
+    .trim();
 
-const decimalPlaces = (value: number): number => {
-  const [mantissa, exponent = "0"] = String(value).split("e");
-  return Math.max(0, (mantissa?.split(".")[1]?.length ?? 0) - Number(exponent));
-};
+export const blockedGroupKeys = (names: string[]) => new Set(names.map(groupKey).filter(Boolean));
 
-// Paperback groups versions by chapter number, even when the volumes differ.
-const separateChapterNumbers = (chapters: Chapter[]): Chapter[] => {
-  if (!chapters.length) return chapters;
-  const knownVolumes = [...new Set(chapters.flatMap(({ volume }) => volume ?? []))];
-  const unassignedVolume = Math.floor(Math.max(0, ...knownVolumes)) + 1;
-  const volumes = [...knownVolumes, unassignedVolume];
-  const offset = Math.min(0, ...volumes);
-  // Scale fractional volumes together so each volume has a distinct integer suffix.
-  const scale = 10 ** Math.max(...volumes.map(decimalPlaces));
-  const volumesByNumber = new Map<number, Set<number>>();
-  for (const chapter of chapters) {
-    const values = volumesByNumber.get(chapter.chapNum) ?? new Set<number>();
-    values.add(chapter.volume ?? unassignedVolume);
-    volumesByNumber.set(chapter.chapNum, values);
-  }
-  const lowestVolumes = new Map(
-    [...volumesByNumber].map(([number, values]) => [number, Math.min(...values)]),
+// As on the site: hidden only when every credit is blocked, a joint credit when all of it is.
+export const isBlocked = (entry: ChapterEntry, blocked: Set<string>) => {
+  const groups = entry.groups ?? [];
+  return (
+    blocked.size > 0 &&
+    groups.length > 0 &&
+    groups.every(
+      (group) =>
+        blocked.has(groupKey(group)) ||
+        group.split(" & ").every((part) => blocked.has(groupKey(part))),
+    )
   );
-  let width = Math.max(3, String(Math.round((Math.max(...volumes) - offset) * scale)).length);
-  for (;;) {
-    const occupied = new Map<number, string>();
-    const parsed: Chapter[] = [];
-    let collision = false;
-    for (const chapter of chapters) {
-      const volume = chapter.volume ?? unassignedVolume;
-      const key = JSON.stringify([volume, chapter.chapNum]);
-      let number = chapter.chapNum;
-      if (volume !== lowestVolumes.get(chapter.chapNum)) {
-        const original = number.toFixed(decimalPlaces(number));
-        const suffix = String(Math.round((volume - offset) * scale)).padStart(width, "0");
-        number = Number(`${original}${original.includes(".") ? "" : "."}${suffix}`);
-        if (!Number.isFinite(number) || number === chapter.chapNum) {
-          throw new Error("Cannot separate these chapter numbers without losing precision.");
-        }
-      }
-      const previous = occupied.get(number);
-      if (previous !== undefined && previous !== key) {
-        collision = true;
-        break;
-      }
-      occupied.set(number, key);
-      parsed.push({ ...chapter, chapNum: number });
-    }
-    if (!collision) {
-      return parsed;
-    }
-    // A real fractional chapter may already use the proposed suffix; try a longer one.
-    width++;
-  }
 };
 
-const parseChapterSeason = (entry: ChapterEntry): number | undefined => {
-  const match = /^\s*\[?\s*(?:s|season)\s*(\d{1,3})\s*\]?\s*(?=[-:·–—|]|\s|$)/i.exec(
-    entry.label ?? "",
-  );
-  return match ? Number(match[1]) : undefined;
-};
+export interface ChapterOptions {
+  blocked: Set<string>;
+  deduplicate: boolean;
+}
 
-// Season labels establish a reset when at least three numbers occur in multiple seasons.
-const hasSeasonNumberResets = (entries: ChapterEntry[]): boolean => {
-  const sections = new Map<number, Set<number>>();
-  for (const entry of entries) {
-    const number = parseChapterNumber(entry.n);
-    const value = parseChapterSeason(entry);
-    if (number === undefined || value === undefined) continue;
-    const values = sections.get(number) ?? new Set<number>();
-    values.add(value);
-    sections.set(number, values);
-  }
-  return [...sections.values()].filter((values) => values.size > 1).length >= 3;
-};
-
-// The download as the site quotes it: whole megabytes from 100 up, one decimal below.
-const sizeLabel = (mb: number | null | undefined): string | undefined =>
-  mb && mb > 0 ? `${Number(mb.toFixed(mb >= 100 ? 0 : 1))} MB` : undefined;
-
-// Size variants stay separate unless the smallest upload is requested or size labels are off.
+// The list comes oldest first. Deduplicating keeps the upload the site shows first for each
+// chapter, or another group's when that one is blocked; unnumbered chapters all stay.
 export const parseChapters = (
-  { chapters }: SeriesResponse,
+  response: ChaptersResponse,
   sourceManga: SourceManga,
-  {
-    mainOnly,
-    showSize,
-    smallest,
-    hiddenGroups,
-  }: {
-    mainOnly: boolean;
-    showSize: boolean;
-    smallest: boolean;
-    hiddenGroups: string[];
-  },
+  { blocked, deduplicate }: ChapterOptions,
 ): Chapter[] => {
-  const hidden = new Set(hiddenGroups.map((name) => name.toLowerCase()));
-  const releases = chapters.flatMap((entry, position) =>
-    [entry, ...(entry.alts ?? [])].map((release, index) => ({
-      ...release,
-      n: entry.n,
-      vol: entry.vol,
-      label: release.label ?? entry.label,
-      at: release.at ?? entry.at,
-      canonicalId: entry.id,
-      catalogueDefault: index === 0,
-      position,
-    })),
-  );
-  // Hidden uploads still establish where chapter numbering restarts.
-  const bySeason = hasSeasonNumberResets(releases);
-  const firstVisible = new Set<number>();
-  const visible = releases.filter((release) => {
-    if (hidden.has(parseLabel(release, release.n).group?.toLowerCase() ?? "")) return false;
-    if (!mainOnly || smallest) return true;
-    if (firstVisible.has(release.canonicalId)) return false;
-    firstVisible.add(release.canonicalId);
-    return true;
-  });
-  const chapterKey = (release: (typeof releases)[number]): string =>
-    JSON.stringify([
-      parseChapterNumber(release.vol) ?? release.vol?.toString().trim().toLowerCase() ?? "",
-      bySeason ? (parseChapterSeason(release) ?? 1) : "",
-      parseChapterNumber(release.n) ?? `id:${release.canonicalId}`,
-    ]);
-  const selected = new Map<string, { release: (typeof releases)[number]; order: number }>();
-  const downloadSize = (release: (typeof releases)[number]): number =>
-    release.mb && release.mb > 0 ? release.mb : Infinity;
-  // Complete uploads win; unknown download sizes cannot beat a known smallest upload.
-  const compareReleases = (a: (typeof releases)[number], b: (typeof releases)[number]): number =>
-    Number(!!a.partial) - Number(!!b.partial) ||
-    (smallest
-      ? downloadSize(a) - downloadSize(b)
-      : (b.w ?? 0) - (a.w ?? 0) || (b.mb ?? 0) - (a.mb ?? 0)) ||
-    Number(b.catalogueDefault) - Number(a.catalogueDefault) ||
-    a.position - b.position ||
-    a.id - b.id;
-  const complete = new Set(visible.filter((release) => !release.partial).map(chapterKey));
-  for (const release of visible) {
-    const key = chapterKey(release);
-    if (release.partial && complete.has(key)) continue;
-    const { group } = parseLabel(release, release.n);
-    const groupKey = JSON.stringify([
-      key,
-      mainOnly ? "" : (release.group?.slug ?? group?.toLowerCase() ?? ""),
-      showSize && !smallest ? (sizeLabel(release.mb) ?? "") : "",
-    ]);
-    const current = selected.get(groupKey);
-    if (!current || compareReleases(release, current.release) < 0) {
-      selected.set(groupKey, { release, order: current?.order ?? selected.size });
+  // Numbering that restarts each volume repeats a number across volumes.
+  const reset = response.numbersReset === true;
+  const kept: ChapterEntry[] = [];
+  const slots = new Map<string, number>();
+  for (const entry of response.chapters ?? []) {
+    if (isBlocked(entry, blocked)) continue;
+    if (!deduplicate || entry.number == null) {
+      kept.push(entry);
+      continue;
+    }
+    const slot = reset ? `${entry.volume ?? ""}|${entry.number}` : entry.number;
+    const position = slots.get(slot);
+    if (position === undefined) {
+      slots.set(slot, kept.length);
+      kept.push(entry);
+    } else if (kept[position]?.alt && !entry.alt) {
+      kept[position] = entry;
     }
   }
-  const ordered = [...selected.values()].sort(
-    ({ release: a, order: aOrder }, { release: b, order: bOrder }) => {
-      if (bySeason) {
-        const season = (parseChapterSeason(b) ?? 1) - (parseChapterSeason(a) ?? 1);
-        if (season) return season;
-      }
-      // Unassigned volumes are newest; a whole-volume upload heads its volume.
-      return (
-        (parseChapterNumber(b.vol) ?? Infinity) - (parseChapterNumber(a.vol) ?? Infinity) ||
-        (parseChapterNumber(b.n) ?? Infinity) - (parseChapterNumber(a.n) ?? Infinity) ||
-        a.position - b.position ||
-        aOrder - bOrder
-      );
-    },
-  );
-  const hasVolumeData = ordered.some(
-    ({ release }) => parseChapterNumber(release.vol) !== undefined,
-  );
-  const parsed: Chapter[] = [];
-  let sortingIndex = 0;
-  for (const { release } of ordered) {
-    const { title, group } = parseLabel(release, release.n);
-    const number = parseChapterNumber(release.n);
-    const volume = parseChapterNumber(release.vol);
-    const size = showSize ? sizeLabel(release.mb) : undefined;
-    // Keep the site's volume-first order when Paperback sorts the chapter groups.
-    sortingIndex--;
-    parsed.push({
-      chapterId: String(release.id),
+  const volumeOf = (entry: ChapterEntry) => Number.parseFloat(String(entry.volume ?? ""));
+  const numberOf = (entry: ChapterEntry) => Number.parseFloat(entry.number ?? "");
+  // The app groups uploads by chapter number alone, so a restarted number takes its volume as a
+  // decimal suffix after the lowest volume using it: Volume 2's chapter 1 becomes 1.002.
+  const unassigned =
+    Math.floor(Math.max(0, ...kept.map(volumeOf).filter((volume) => Number.isFinite(volume)))) + 1;
+  const suffixOf = (entry: ChapterEntry) => {
+    const volume = volumeOf(entry);
+    return Math.round(Number.isFinite(volume) ? volume : unassigned);
+  };
+  const lowest = new Map<number, number>();
+  for (const entry of reset ? kept : []) {
+    const number = numberOf(entry);
+    lowest.set(number, Math.min(lowest.get(number) ?? Infinity, suffixOf(entry)));
+  }
+  const width = Math.max(3, String(unassigned).length);
+  const chapterNumber = (entry: ChapterEntry) => {
+    const number = numberOf(entry);
+    if (!Number.isFinite(number)) return 0;
+    const suffix = suffixOf(entry);
+    if (!reset || suffix === lowest.get(number)) return number;
+    const whole = Number.isInteger(number) ? `${number}.` : String(number);
+    return Number(`${whole}${String(suffix).padStart(width, "0")}`);
+  };
+
+  const chapters = kept.map((entry, index): Chapter => {
+    const volume = volumeOf(entry);
+    const date = entry.date ?? entry.added;
+    const groups = (entry.groups ?? []).join(" & ");
+    return {
+      chapterId: toChapterId(entry.id),
       sourceManga,
       langCode: "en",
-      chapNum: number ?? 0,
-      title: title && size ? `${title} (${size})` : (title ?? size),
-      version: group,
-      // Zero means no volume data; undefined means an unassigned volume in a numbered series.
-      volume: volume ?? (hasVolumeData ? undefined : 0),
-      publishDate: release.at ? new Date(release.at) : undefined,
-      sortingIndex,
-    });
-  }
-  return separateChapterNumbers(parsed);
-};
-
-export const parseReaderKeyResponse = (value: unknown): ReaderKeyResponse => {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("key" in value) ||
-    typeof value.key !== "string" ||
-    !("build" in value) ||
-    typeof value.build !== "string" ||
-    !value.build.trim() ||
-    !("now" in value) ||
-    typeof value.now !== "number" ||
-    !Number.isFinite(value.now) ||
-    value.now <= 0
-  ) {
-    throw new Error(
-      "Toonkotsu returned invalid reader session data. The source may need an update.",
-    );
-  }
-  try {
-    decodeBase64Url(value.key);
-  } catch (error) {
-    throw new Error("Toonkotsu returned an invalid reader signing key.", { cause: error });
-  }
-  return { key: value.key, build: value.build, now: value.now };
-};
-
-// A "v1" wrap masks the page keys, which only a signed read can unmask.
-export const hasWrappedKeys = (response: unknown): boolean =>
-  !!response &&
-  typeof response === "object" &&
-  "wrap" in response &&
-  response.wrap != null &&
-  response.wrap !== "";
-
-export const parseChapterPages = async (
-  response: unknown,
-  readerKey?: ReaderKey,
-): Promise<string[]> => {
-  if (
-    !response ||
-    typeof response !== "object" ||
-    !("chapter" in response) ||
-    !response.chapter ||
-    typeof response.chapter !== "object" ||
-    !("pages" in response.chapter) ||
-    !Array.isArray(response.chapter.pages)
-  ) {
-    throw new Error("Toonkotsu returned invalid chapter page data. The source may need an update.");
-  }
-  const wrap = "wrap" in response ? response.wrap : undefined;
-  if (wrap != null && wrap !== "" && wrap !== "v1") {
-    throw new Error("Unsupported Toonkotsu reader encryption version. Please update the source.");
-  }
-  if (wrap === "v1" && !readerKey) throw new Error("Toonkotsu masked this chapter's page keys.");
-  const pages: unknown[] = response.chapter.pages;
-  if (!pages.length) throw new Error("This chapter has no pages.");
-  return Promise.all(
-    pages.map(async (page, index) => {
-      if (
-        !page ||
-        typeof page !== "object" ||
-        !("src" in page) ||
-        typeof page.src !== "string" ||
-        !page.src.trim()
-      ) {
-        throw new Error(`Toonkotsu page ${index + 1} has no valid image URL.`);
-      }
-      const path = page.src.trim();
-      if (/\s/.test(path) || (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^https?:\/\//i.test(path))) {
-        throw new Error(`Toonkotsu page ${index + 1} has an invalid image URL.`);
-      }
-      const src = path.startsWith("//")
-        ? `https:${path}`
-        : /^https?:\/\//i.test(path)
-          ? path
-          : toAbsoluteUrl(path);
-      try {
-        const url = new URL(src);
-        if (!url.hostname || !["http", "https"].includes(url.protocol.toLowerCase())) {
-          throw new Error("Expected an HTTP image URL.");
-        }
-      } catch (error) {
-        throw new Error(`Toonkotsu page ${index + 1} has an invalid image URL.`, { cause: error });
-      }
-      const key = "k" in page ? page.k : undefined;
-      const nonce = "n" in page ? page.n : undefined;
-      if (key == null && nonce == null) return src;
-      if (typeof key !== "string" || typeof nonce !== "string") {
-        throw new Error(`Toonkotsu page ${index + 1} has incomplete encryption metadata.`);
-      }
-      try {
-        const keyBytes = decodeBase64Url(key);
-        if (![16, 24, 32].includes(keyBytes.length)) {
-          throw new Error(`Unsupported AES key length (${keyBytes.length} bytes).`);
-        }
-        if (decodeBase64Url(nonce).length < 8) throw new Error("The AES-CTR nonce is too short.");
-        const pageKey =
-          wrap === "v1" && readerKey
-            ? await unwrapPageKey(readerKey, { src, k: key, n: nonce })
-            : key;
-        return encodePageUrl(src, pageKey, nonce);
-      } catch (error) {
-        throw new Error(
-          `Toonkotsu page ${index + 1}: ${error instanceof Error ? error.message : "Invalid encryption metadata."} The source may need an update.`,
-          { cause: error },
-        );
-      }
-    }),
-  );
+      chapNum: chapterNumber(entry),
+      title: entry.title?.trim() || (entry.number == null ? "Oneshot" : undefined),
+      volume: Number.isFinite(volume) ? volume : 0,
+      ...(groups && { version: groups }),
+      ...(date && { publishDate: new Date(date) }),
+      ...(entry.added && { creationDate: new Date(entry.added) }),
+      sortingIndex: index + 1,
+    };
+  });
+  return chapters.reverse();
 };

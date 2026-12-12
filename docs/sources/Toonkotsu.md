@@ -2,35 +2,80 @@
 title: Toonkotsu
 type: subsystem
 created: 2026-11-02
-updated: 2026-11-07
+updated: 2026-12-12
 sources:
   - code: src/Toonkotsu/
   - code: test/unit/Toonkotsu.test.ts
   - ext: https://toonkotsu.com
-verified_at: 9d2f1133
+verified_at: 53af74b
 ---
 
 # Toonkotsu
 
-## Reader crypto
+The site was rebuilt in December 2026: a Next.js front end over a plain JSON API, with no reader
+crypto. The facts below come from a browser capture of the new site and from `npm test` on
+2026-12-12, which passes Cloudflare through FlareSolverr: every home row, search, a ranked list's
+second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page URLs. A plain
+`curl` from the sandbox gets the 403 challenge.
 
-- Pages are AES-CTR with a per-page key and nonce: the counter is the nonce's first 8 bytes
-  followed by a 64-bit big-endian block index.
-- The device's `crypto.subtle` has no AES-CTR (only GCM and CBC), so `decryptPage` in `utils.ts`
-  is pure TypeScript. `crypto.subtle` is used only for SHA-256 and HMAC, which the device supports.
-- `test/unit/Toonkotsu.test.ts` checks `decryptPage` against Node's AES-CTR for 128, 192 and
-  256-bit keys and lengths crossing the 256-block boundary; a wrong counter fails 18 of 19 cases.
-  `npm test` alone would not catch a regression here: its VM provides Node's full WebCrypto.
+## Ids
 
-## Requests
+- Titles are `w` plus eight characters (`wd84ze5xk`). The previous site's five-character ids
+  redirect from `/title/{id}` to `/manga/{new id}`. `resolveId` follows that once per id, and the
+  details and chapter calls return the current id, as MangaDex does for its legacy ids, so a
+  library entry moves onto it without a migration.
+- Chapter ids are `{title}~x~{upload}~ch{number}`. The app rejects `~` in an id, so it is stored
+  as `:` and swapped back for requests. A chapter id from the previous site has no `~`; opening
+  one asks for a chapter list refresh.
 
-- `fetchDiscoveryRanking` posts an object body (`network.ts`). The bridge encodes object bodies
-  and turns `0` into `false`; `limit` is non-zero today, but any zero-valued browse parameter
-  would be sent as `false`. Unverified on a device: send `JSON.stringify(body)` when next touched.
-- Reader requests stay inside the WebView session (`executeInWebView`), which `npm test` cannot
-  run; the reader is device-only verification.
+## Endpoints
 
-## Webtoon flag, 2026-11-07
+- `/api/browse` answers 36 cards a page with `page` and `pages` counting from zero. It takes
+  `rating` (four site ratings), `origin` (`ja,ko,zh,en`), `tags`/`without` by name, `bwithout`
+  by detailed tag id, `by` as the creator slug, `ch` as `min-max`, `from`/`to`, `score`,
+  `updated`/`added` in days, `letter` (`0` for #), `publisher`, `sort` and `dir=asc`, which
+  reverses the sort's natural order.
+- `/api/home/popular?period=`, `/api/top?kind=&page=` and `/api/most-viewed?days=` are the
+  rankings. Only `top` pages. They do not filter by rating, so cards are filtered here.
+- Browse cards sorted by `updated` carry no latest chapter. `Updated This Week` asks
+  `/api/updates?ids=…&langs=en` once per page for those chapters.
+- `/api/chapters/{id}` lists every upload with `pages`, `groups`, `alt` and `numbersReset`,
+  oldest first (live, 2026-12-12). `parseChapters` numbers `sortingIndex` from the oldest and
+  returns the list newest first. The reader takes its page count from there.
+- With `numbersReset`, a chapter number repeats in each volume. The app groups uploads by
+  `chapNum` alone, so every volume above the lowest one using a number gets it as a decimal
+  suffix (`1.002`), as the README describes; a chapter with no volume counts as the newest.
+- The home page's own rows link to the browse queries the sections use, such as
+  `status=completed&ch=-30&sort=rating` for Short Reads; two rows sorted by rating can open on
+  the same titles.
+- Detailed tags have no endpoint. Each kind's page `/tags/{id}-{slug}` shows them as chips with
+  `data-baka-link` and `data-rated` (1 suggestive, 2 adult); the settings read a kind when it is
+  opened.
 
-`MangaInfo.isWebtoon` (types alpha.93) comes from the series `type` (`manga`, `manhwa`, `manhua`, `oel`): true for manhwa, manhua and webtoon,
-false otherwise, so the reader scrolls those vertically. Nothing extra is fetched for it.
+## Title page
+
+- `GET /manga/{id}?_rsc=1` with `rsc: 1` returns the React payload. A missing title is a 200
+  error page with no card, which `parseMangaDetails` turns into an error.
+- The title's card is the copy with an `authors` array; its state with `contentRating` appears
+  twice and only one copy has `rank`. Editions, synopsis (a single-key `{ text }` node), detailed
+  tags (`tags[0].spoiler`), the details list (`dt`/`dd`), "Also known as" and "Staff" lists and
+  the related groups (`groups` beside `collections`) are found by shape, as in
+  `test/unit/Toonkotsu.test.ts`.
+- `tagNames` repeats a tag the site files in two groups.
+- Staff ids are the site's author slug, so a tapped name fills the `author` search row with a
+  value `by` accepts whether the app passes the id or the name.
+
+## Pages
+
+- `/api/page/{chapter}/data/{index}` on the image host. A tall page is an SVG of base64 slices
+  plus `<use>` copies shifted into the gaps; the copies are drawn first.
+- `stitchSlices` uses the app's `Image` and `HTMLCanvasElement` as merged Mangago does: only the
+  five-argument `drawImage` at the origin is relied on, and pixel buffers are bottom row first.
+  Unverified on a device.
+
+## Device checks still owed
+
+- A tall page renders whole; a normal page is passed through untouched.
+- An old library entry opens, moves onto its new id and keeps its chapter list.
+- The detailed tag lists load when opened (`formDidAppear` then `reloadForm`).
+- Tapping a staff name fills the Author or Artist row.
