@@ -86,6 +86,8 @@ export const RULES = {
   "info-label": "N",
   "item-cast": "N",
   "safe-id-regex": "F",
+  // A note: MangaFire's CDN prefixes are safe constants in the same shape.
+  "name-as-id": "N",
   // Deprecated in the types, yet niclimcy's own MangaFire (October 2026) still passes `options`
   // and flag emoji in its language picker, so these are notes until a review asks.
   "select-row-options": "N",
@@ -631,6 +633,13 @@ export function checkSource(root, name, { base } = {}) {
           `SAFE_ID_REGEX must be byte-identical to ${CANONICAL_SAFE_ID}`,
         );
     }
+    for (const m of matches(code, /\{\s*id:\s*([a-z]\w*)\s*,\s*title:\s*\1\s*\}/))
+      add(
+        "name-as-id",
+        file,
+        at(m.index),
+        `"${m[1]}" is both the id and the title: the app rejects an id with characters outside SAFE_ID_REGEX, so encode or sanitise a site's names and assert the form with test/unit/helpers/ids.ts`,
+      );
     for (const m of matches(
       strings,
       /\p{Emoji_Presentation}|\p{Regional_Indicator}|\p{Extended_Pictographic}️/u,

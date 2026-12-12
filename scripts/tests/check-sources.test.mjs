@@ -165,6 +165,21 @@ void test("SAFE_ID_REGEX must be canonical", () => {
   );
 });
 
+void test("a name used as both id and title is a note; an encoded id is not", () => {
+  const notes = (body) =>
+    checkSource(withFile(body), "Demo")
+      .filter((f) => f.level === "N")
+      .map((f) => f.rule);
+  assert.ok(
+    notes("const t = names.map((name) => ({ id: name, title: name }));\n").includes("name-as-id"),
+  );
+  assert.ok(
+    !notes("const t = names.map((name) => ({ id: toId(name), title: name }));\n").includes(
+      "name-as-id",
+    ),
+  );
+});
+
 void test("emoji in strings is a note; a star rating is not flagged", () => {
   assert.ok(rules(withFile('export const t = "🔒 Locked";\n')).includes("emoji"));
   assert.ok(!rules(withFile('export const t = "★ 8.9";\n')).includes("emoji"));

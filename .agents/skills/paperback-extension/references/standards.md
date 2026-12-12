@@ -156,6 +156,12 @@ src/tests/<Name>.ts   the generated baseline, unchanged [check]
 - Sanitise every id-typed field (manga, chapter, `Tag.id`, section ids, form row ids) with the
   canonical `const SAFE_ID_REGEX = /[^a-zA-Z0-9._\-@()[\]%?#+=/&:]/g;` (#214 "app does not
   accept id values outside of those in the regex"). **[check]**
+- Form items and row values built from a site's names (genres, publishers, groups) are ids too:
+  encode or sanitise them and decode on change. Toonkotsu shipped `Award Winning` and
+  `〇〇 Scans` as ids and both crashed the settings and the search form on the device. A source
+  whose forms list site names gets a unit test that walks every form with
+  `test/unit/helpers/ids.ts` (`unsafeIds(form.getSections())` must be empty); the walk also
+  builds each list, so it catches a `maxItemCount` of 0 from an empty list. **[note]**
 - Encode and decode once; no legacy-migration loops in new sources (niclim).
 
 ## 8. State and caching
