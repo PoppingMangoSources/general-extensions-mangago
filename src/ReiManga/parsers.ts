@@ -227,6 +227,8 @@ export const toSourceManga = (manga: ApiManga, mangaId: string): SourceManga => 
       // The site scores out of ten; Paperback wants a 0-1 fraction.
       rating: rating !== undefined ? Math.min(1, Math.max(0, rating / 10)) : undefined,
       contentRating: contentRatingFor(manga),
+      // The site files the format as a Manhwa, Manhua or Webtoon tag or genre.
+      isWebtoon: [...genres, ...tags].some((name) => /^(?:manhwa|manhua|webtoons?)$/i.test(name)),
       tagGroups: [
         ...(genreTags.length > 0 ? [{ id: "genres", title: "Genres", tags: genreTags }] : []),
         ...(tagTags.length > 0 ? [{ id: "tags", title: "Tags", tags: tagTags }] : []),

@@ -186,6 +186,8 @@ export const parseMangaDetails = (html: string, mangaId: string): SourceManga =>
       status: formatStatus(cleanText(detail.find(".eyebrow").first().text()).split("·")[0]),
       rating: rating > 0 ? Math.min(1, rating / 5) : undefined,
       contentRating: contentRatingForGenres(tags.map((tag) => tag.title)),
+      // The site files Korean and Chinese titles under a Manhwa or Manhua genre.
+      isWebtoon: tags.some((tag) => /^(?:manhwa|manhua|webtoon)$/i.test(tag.title)),
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : undefined,
       shareUrl: `${getBaseUrl()}/title/${mangaId}`,
     },

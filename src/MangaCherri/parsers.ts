@@ -239,6 +239,7 @@ export const parseMangaDetails = (html: string, mangaId: string): SourceManga =>
       ),
       rating: rating ? Math.min(1, parseFloat(rating) / 5) : undefined,
       contentRating: contentRatingForGenres(tags.map((tag) => tag.title)),
+      isWebtoon: tags.some((tag) => /^(?:manhwa|manhua|webtoon)$/i.test(tag.title)),
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : undefined,
       shareUrl: `${getBaseUrl()}/title/${mangaId}`,
     },

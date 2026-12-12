@@ -85,3 +85,6 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   site's browse parameters and reversed sorts recorded, and the forms' id test named.
 - 2026-12-12: Toonkotsu's cards: latest chapters from `/api/updates`, the old chapter-number
   regex, official groups shown with a check, and the alpha.33 ratings and home-order keys.
+- 2026-12-12: Per-title reader: 13 sources set `MangaInfo.isWebtoon` from the site's own type row
+  or format genre (alpha.95 has no left-to-right or right-to-left field); LuaComic, MGRead and
+  MyReadingManga were behind Cloudflare here, and MangaHere and RokariComics name no type.

@@ -369,6 +369,7 @@ export const parseMangaDetails = (
       rating: Number.isFinite(rating) ? Math.min(1, Math.max(0, rating / 5)) : undefined,
       contentRating: contentRatingForGenres(genres),
       contentType: book.is_novel === "1" ? "novel" : "comic",
+      isWebtoon: genres.some((genre) => /^(?:manhwa|manhua|webtoons?)$/i.test(genre.trim())),
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : [],
       shareUrl:
         resolveUrl(book.url) ||

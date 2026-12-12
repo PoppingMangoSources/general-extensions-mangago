@@ -430,6 +430,8 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
       status: cleanText(labeledContent($, "Status")?.text()) || undefined,
       rating: Number.isFinite(rawRating) ? Math.min(1, Math.max(0, rawRating / 5)) : undefined,
       contentRating: contentRatingForGenres(genreTitles),
+      // The site files one title under Manga, Manhua and Manhwa at once; Webtoon is the format.
+      isWebtoon: genreTitles.some((genre) => /^webtoons?$/i.test(genre)),
       tagGroups,
       shareUrl: `${getBaseUrl()}/manga/${mangaId}/`,
     },

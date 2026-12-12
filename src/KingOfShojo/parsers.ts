@@ -34,6 +34,8 @@ const ARTIST_SELECTOR =
   ".infotable tr:contains(Artist) td:last-child, .tsinfo .imptdt:contains(Artist) i, .fmed b:contains(Artist)+span";
 const STATUS_SELECTOR =
   ".infotable tr:contains(Status) td:last-child, .tsinfo .imptdt:contains(Status) i, .fmed b:contains(Status)+span";
+const TYPE_SELECTOR =
+  ".infotable tr:contains(Type) td:last-child, .tsinfo .imptdt:contains(Type) i, .fmed b:contains(Type)+span";
 
 const CHAPTER_SELECTOR =
   "div.bxcl li, div.cl li, #chapterlist li, ul li:has(div.chbox):has(div.eph-num)";
@@ -375,6 +377,9 @@ export const parseMangaDetails = (
       artist,
       status,
       contentRating: effectiveRating,
+      isWebtoon: /^(?:manhwa|manhua|webtoon)$/i.test(
+        scope.find(TYPE_SELECTOR).first().text().trim(),
+      ),
       tagGroups,
       shareUrl,
     },
@@ -454,7 +459,9 @@ export const parseChapterPages = ($: CheerioAPI, base: string): string[] => {
             if (u) pages.push(absoluteUrl(base, u));
           }
         }
-      } catch {}
+      } catch {
+        // The script's list is only a fallback: an unreadable one leaves no pages to add.
+      }
     }
   }
 

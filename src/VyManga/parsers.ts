@@ -227,6 +227,10 @@ export const parseMangaDetails = (
       artist,
       status,
       contentRating: isAdult ? ContentRating.ADULT : defaultRating,
+      // The format is a genre here: Webtoons, Long strip, Manhwa or Manhua.
+      isWebtoon: genreTags.some((tag) =>
+        /^(?:manhwa|manhua|webtoons?|long strip)$/i.test(tag.title),
+      ),
       tagGroups,
       shareUrl,
     },

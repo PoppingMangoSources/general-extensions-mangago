@@ -397,6 +397,8 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
           ? "Ongoing"
           : undefined,
       rating: Number.isFinite(rating) && rating > 0 ? Math.min(1, rating / 5) : undefined,
+      // The only type the page names is a "Korean Manhwa" or "Webtoons" genre.
+      isWebtoon: genres.some((genre) => /manhwa|manhua|webtoon/i.test(genre)),
       tagGroups,
       shareUrl: mangaUrl(mangaId),
     },

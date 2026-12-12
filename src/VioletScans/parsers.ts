@@ -307,6 +307,7 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
       synopsis,
       contentRating: contentRatingForGenres(tags.map((tag) => tag.title)),
       ...(isNovel && { contentType: "novel" as const }),
+      isWebtoon: /^(?:manhwa|manhua|webtoon)$/i.test(type),
       ...(status && { status }),
       ...(rating != null && { rating: Math.min(Math.max(rating / 10, 0), 1) }),
       ...(bannerUrl && { bannerUrl }),

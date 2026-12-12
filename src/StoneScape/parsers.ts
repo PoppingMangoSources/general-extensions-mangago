@@ -278,6 +278,7 @@ export const parseMangaDetails = (series: Series): SourceManga => {
           : Math.min(1, Math.max(0, series.averageRating / 5)),
       contentRating: contentRatingForGenres(genres),
       contentType: series.contentType === "novel" ? "novel" : "comic",
+      isWebtoon: /^Manh[wu]a$/.test(formatMediaType(series)),
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : [],
       shareUrl: `${DOMAIN}/series/${series.slug}`,
     },

@@ -280,6 +280,10 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
       contentRating: contentRatingForGenres(genres),
       status: parseStatus($, info),
       rating: Number.isFinite(rating) ? Math.min(1, Math.max(0, rating / 5)) : undefined,
+      // "Type: Manhua" in the info list, or a Webtoons genre.
+      isWebtoon: [labeledListText($, info, "type"), ...genres].some((label) =>
+        /manhwa|manhua|webtoon/i.test(label),
+      ),
       tagGroups,
       shareUrl: mangaUrl(mangaId),
     },

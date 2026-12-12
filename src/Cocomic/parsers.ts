@@ -500,6 +500,7 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
         ? Math.min(1, Math.max(0, rawRating / ($(".asura-series-title").length ? 10 : 5)))
         : undefined,
       contentRating: contentRatingForGenres(genreTitles),
+      isWebtoon: genreTitles.some((genre) => /^webtoons?$/i.test(genre)),
       tagGroups,
       shareUrl: `${DOMAIN}/manga/${mangaId}/`,
     },

@@ -298,12 +298,13 @@ export const parseMangaDetails = ($: CheerioAPI, mangaId: string): SourceManga =
       $("meta[property=og:description]").first().attr("content") ||
       "",
   );
-  const status = parseStatus(
+  const detail = (label: string) =>
     $("#main dt")
-      .filter((_, el) => $(el).text().trim() === "Status")
+      .filter((_, el) => $(el).text().trim() === label)
       .next("dd")
-      .text(),
-  );
+      .text()
+      .trim();
+  const status = parseStatus(detail("Status"));
 
   return {
     mangaId,
@@ -317,6 +318,7 @@ export const parseMangaDetails = ($: CheerioAPI, mangaId: string): SourceManga =
       status,
       contentRating: ContentRating.EVERYONE,
       contentType: safeDecode(mangaId).startsWith("novel/") ? "novel" : "comic",
+      isWebtoon: /^(?:manhwa|manhua|webtoon)$/i.test(detail("Type")),
       tagGroups: genreTags.length > 0 ? [{ id: "genres", title: "Genres", tags: genreTags }] : [],
       shareUrl: `${DOMAIN}/${safeDecode(mangaId).replace(/^\/+/, "")}`,
     },
