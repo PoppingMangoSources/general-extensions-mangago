@@ -14,6 +14,7 @@ import {
   BASE_URL,
   IMAGE_URL,
   LISTS,
+  type Card,
   type CardList,
   type ChaptersResponse,
   type LatestResponse,
@@ -103,8 +104,20 @@ export const fetchList = (list: ListId, params: Params = {}): Promise<CardList> 
 export const fetchLatest = (page: number): Promise<LatestResponse> =>
   fetchJson(apiUrl("/api/latest", { page }));
 
-export const fetchUpdates = (ids: string[]): Promise<UpdatesResponse> =>
+const fetchUpdates = (ids: string[]): Promise<UpdatesResponse> =>
   fetchJson(apiUrl("/api/updates", { ids: ids.join(","), langs: "en" }));
+
+// Browse and most rankings give a chapter count, not the newest chapter; the site asks for those
+// in one batch per page.
+export const withLatest = async (cards: Card[]): Promise<Card[]> => {
+  const ids = cards.filter((card) => !card.latest).map((card) => card.id);
+  if (!ids.length) return cards;
+  const { updates = [] } = await fetchUpdates(ids);
+  const latest = new Map(
+    updates.map(({ mangaId, chapterId, label, date }) => [mangaId, { id: chapterId, label, date }]),
+  );
+  return cards.map((card) => (card.latest ? card : { ...card, latest: latest.get(card.id) }));
+};
 
 export const fetchChapters = (mangaId: string): Promise<ChaptersResponse> =>
   fetchJson(apiUrl(`/api/chapters/${mangaId}`));

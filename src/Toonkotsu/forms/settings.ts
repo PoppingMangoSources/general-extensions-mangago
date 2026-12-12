@@ -50,11 +50,8 @@ const save = (key: string, value: unknown) => {
 const nameItems = (names: string[], saved: string[]): Tag[] =>
   [...new Set([...names, ...saved])].map((name) => ({ id: toId(name), title: name }));
 
-// The previous version saved both adult ratings as `adult`.
 export const getRatings = (): string[] => {
-  const saved = stored<string[]>(STATE_KEYS.CONTENT_RATINGS, DEFAULT_CONTENT_RATINGS).flatMap(
-    (rating) => (rating === "adult" ? ["erotica", "pornographic"] : [rating]),
-  );
+  const saved = stored<string[]>(STATE_KEYS.CONTENT_RATINGS, DEFAULT_CONTENT_RATINGS);
   const ratings = CONTENT_RATING_OPTIONS.map(({ id }) => id).filter((id) => saved.includes(id));
   return ratings.length ? ratings : DEFAULT_CONTENT_RATINGS;
 };

@@ -11,6 +11,7 @@ import {
   allows,
   blockedGroupKeys,
   creatorSlug,
+  creditOf,
   fromChapterId,
   parseChapters,
   parseDetailedTags,
@@ -19,6 +20,7 @@ import {
   parseMangaIdFromUrl,
   toChapterId,
   toFeaturedItem,
+  toSearchResult,
 } from "../../src/Toonkotsu/parsers";
 import { parseSlices } from "../../src/Toonkotsu/utils";
 
@@ -144,6 +146,33 @@ void test("chapters come newest first, with their volumes, groups and dates", ()
     ],
   );
   assert.equal(chapters[0]?.publishDate?.toISOString(), "2026-12-01T00:00:00.000Z");
+});
+
+void test("an official release is credited with a check mark, not in brackets", () => {
+  const credit = (groups: string[]) =>
+    parseChapters({ chapters: [entry("c1", "1", { groups })] }, sourceManga, {
+      blocked: blockedGroupKeys(["Group B"]),
+      deduplicate: false,
+    })[0]?.version;
+  assert.equal(credit(["VIZ Media (Official)"]), "VIZ Media ✓");
+  assert.equal(credit(["Group A", "Kodansha (official)"]), "Group A & Kodansha ✓");
+  assert.equal(creditOf(entry("c1", "1", { groups: ["Group A"] })), "Group A");
+  // The block list still matches the official upload.
+  assert.equal(credit(["Group B (Official)"]), undefined);
+});
+
+// `/api/browse` gave Black Clover `chapters: 393` and no latest chapter on 2026-12-12.
+void test("cards show the newest chapter, and a count only when the site gave no chapter", () => {
+  const card = { id: "a", title: "A", rating: 7.45, chapters: 393 };
+  assert.equal(
+    toSearchResult({ ...card, latest: { id: "x", label: "Ch. 393" } }, settings).subtitle,
+    "Ch. 393 • ★ 7.5",
+  );
+  assert.equal(
+    toSearchResult({ ...card, latest: { id: "x", label: "Ch. 0" } }, settings).subtitle,
+    "Ch. 0 • ★ 7.5",
+  );
+  assert.equal(toSearchResult(card, settings).subtitle, "393 Chs • ★ 7.5");
 });
 
 void test("deduplicating keeps the site's first upload, or another group's when it is blocked", () => {

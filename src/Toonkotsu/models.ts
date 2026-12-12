@@ -8,7 +8,8 @@ export const IMAGE_URL = "https://img.toonkotsu.com";
 
 // Keys from the previous site keep their names so the choices carry over.
 export const STATE_KEYS = {
-  CONTENT_RATINGS: "toonkotsu_content_ratings",
+  // Renamed so every reader starts again from Safe and Suggestive.
+  CONTENT_RATINGS: "toonkotsu_shown_ratings",
   TYPES: "toonkotsu_types",
   TITLE_LANGUAGE: "toonkotsu_title_language",
   COVER_EDITION: "toonkotsu_cover_edition",
@@ -20,9 +21,9 @@ export const STATE_KEYS = {
   HIDDEN_GROUPS: "toonkotsu_hidden_groups",
   GENRE_SPOTLIGHT: "toonkotsu_genre_spotlight",
   PLATFORM_SPOTLIGHT: "toonkotsu_platform_spotlight",
-  // The previous site's layout was saved under other keys, and several of its section ids are
-  // reused here, so reading those would lift its sections to the top.
-  SECTION_ORDER: "toonkotsu_home_order",
+  // Earlier layouts were saved under other keys: the previous site's reuses several section ids,
+  // and either would hide the current default order.
+  SECTION_ORDER: "toonkotsu_home_layout",
   HIDDEN_SECTIONS: "toonkotsu_hidden_home_sections",
 } as const;
 
@@ -31,21 +32,21 @@ export const CHIPS = "chips";
 
 export const SECTIONS = {
   WEEK: "popular-week",
-  POPULAR: "popular",
+  MOST_READ: "most-read",
   ADDED: "recently-added",
   GENRE: "genre",
-  PLATFORM: "platform",
   FRESH: "fresh",
+  PLATFORM: "platform",
+  BEST_OF: "best-of",
   LATEST: "latest",
   LONG: "long",
   GEMS: "gems",
-  UPDATED: "updated",
   SHORT: "short",
   COMPLETED: "completed",
-  MOST_READ: "most-read",
+  POPULAR: "popular",
   TOP_RATED: "top-rated",
+  UPDATED: "updated",
   MOST_VIEWED: "most-viewed",
-  BEST_OF: "best-of",
   FORMAT: "format",
   GENRES: "genres",
 } as const;
@@ -56,7 +57,11 @@ export const SECTION_DEFINITIONS: Record<
   SectionId,
   { title: string; subtitle?: string; type: DiscoverSectionType }
 > = {
-  [SECTIONS.WEEK]: { title: "Most Popular This Week", type: DiscoverSectionType.featured },
+  [SECTIONS.WEEK]: {
+    title: "Most Popular This Week",
+    subtitle: "The most read titles of the last 7 days",
+    type: DiscoverSectionType.featured,
+  },
   [SECTIONS.POPULAR]: { title: "Most Popular", type: DiscoverSectionType.genres },
   [SECTIONS.ADDED]: {
     title: "Recently Added",

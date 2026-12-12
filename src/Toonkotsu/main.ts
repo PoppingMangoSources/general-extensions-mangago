@@ -63,15 +63,16 @@ import {
   fetchPublishers,
   fetchTags,
   fetchTitlePayload,
-  fetchUpdates,
   pageUrl,
   resolveTitleId,
   ToonkotsuInterceptor,
+  withLatest,
 } from "./network";
 import {
   allows,
   blockedGroupKeys,
   creatorSlug,
+  creditOf,
   fromChapterId,
   fromId,
   isBlocked,
@@ -233,7 +234,12 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
             ? [
                 toChapterUpdateItem(manga, settings, {
                   id: chapter.id,
-                  label: chapter.number == null ? chapter.title : `Ch. ${chapter.number}`,
+                  label: [
+                    chapter.number == null ? chapter.title : `Ch. ${chapter.number}`,
+                    creditOf(chapter),
+                  ]
+                    .filter(Boolean)
+                    .join(" • "),
                   date: chapter.date,
                 }),
               ]
@@ -244,26 +250,8 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     }
 
     const { cards, hasNext, shown } = await this.sectionCards(id, choice, page, settings);
-    const visible = cards.filter((card) => allows(card, shown));
     let items: DiscoverSectionItem[];
-    if (id === SECTIONS.UPDATED) {
-      // Browse leaves out each title's newest chapter, which the site asks for in one batch.
-      const { updates = [] } = visible.length
-        ? await fetchUpdates(visible.map((card) => card.id))
-        : {};
-      items = visible.flatMap((card) => {
-        const update = updates.find(({ mangaId }) => mangaId === card.id);
-        return update
-          ? [
-              toChapterUpdateItem(card, settings, {
-                id: update.chapterId,
-                label: update.label,
-                date: update.date,
-              }),
-            ]
-          : [];
-      });
-    } else if (section.type === DiscoverSectionType.featured) {
+    if (section.type === DiscoverSectionType.featured) {
       const genres = new Set(
         (await this.getTags()).filter(({ group }) => group === "genre").map(({ name }) => name),
       );
@@ -274,15 +262,21 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
           : [],
       );
     } else {
-      items = visible.map((card) =>
-        toCarouselItem(
-          card,
-          settings,
-          section.type === DiscoverSectionType.prominentCarousel
-            ? "prominentCarouselItem"
-            : "simpleCarouselItem",
-        ),
-      );
+      const visible = await withLatest(cards.filter((card) => allows(card, shown)));
+      items =
+        id === SECTIONS.UPDATED
+          ? visible.flatMap((card) =>
+              card.latest ? [toChapterUpdateItem(card, settings, card.latest)] : [],
+            )
+          : visible.map((card) =>
+              toCarouselItem(
+                card,
+                settings,
+                section.type === DiscoverSectionType.prominentCarousel
+                  ? "prominentCarouselItem"
+                  : "simpleCarouselItem",
+              ),
+            );
     }
     return { items, metadata: hasNext ? { page: page + 1 } : undefined };
   }
@@ -457,9 +451,9 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
         meta.list.startsWith("top:") ? { page: page - 1 } : {},
       );
       return {
-        items: (data.items ?? [])
-          .filter((card) => allows(card, settings))
-          .map((card) => toSearchResult(card, settings)),
+        items: (await withLatest((data.items ?? []).filter((card) => allows(card, settings)))).map(
+          (card) => toSearchResult(card, settings),
+        ),
         metadata: pagedList(data, page) ? { page: page + 1 } : undefined,
       };
     }
@@ -514,9 +508,9 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
       },
     );
     return {
-      items: cards
-        .filter((card) => allows(card, filtered))
-        .map((card) => toSearchResult(card, settings)),
+      items: (await withLatest(cards.filter((card) => allows(card, filtered)))).map((card) =>
+        toSearchResult(card, settings),
+      ),
       metadata: hasNext ? { page: page + 1 } : undefined,
     };
   }

@@ -83,3 +83,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   reordered them.
 - 2026-12-12: Toonkotsu's forms: site names encoded as ids after alpha.31 crashed on them, the
   site's browse parameters and reversed sorts recorded, and the forms' id test named.
+- 2026-12-12: Toonkotsu's cards: latest chapters from `/api/updates`, the old chapter-number
+  regex, official groups shown with a check, and the alpha.33 ratings and home-order keys.

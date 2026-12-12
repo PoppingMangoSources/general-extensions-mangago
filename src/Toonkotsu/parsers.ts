@@ -97,7 +97,7 @@ const coverUrl = (card: Card, settings: Settings, editions = card.editions) => {
 const titleOf = (card: Card, settings: Settings) =>
   (settings.native && card.native?.trim()) || card.title;
 
-const chapterNumber = (label?: string | null) => /[\d.]+/.exec(label ?? "")?.[0];
+const chapterNumber = (label?: string | null) => /\d+(?:\.\d+)?/.exec(label ?? "")?.[0];
 
 const subtitleOf = (card: Card) =>
   formatListingSubtitle({
@@ -469,6 +469,10 @@ const groupKey = (name: string) =>
 
 export const blockedGroupKeys = (names: string[]) => new Set(names.map(groupKey).filter(Boolean));
 
+// An official release is marked with a check, not the site's "(Official)".
+export const creditOf = (entry: ChapterEntry) =>
+  (entry.groups ?? []).map((group) => group.trim().replace(/\s*\(official\)$/i, " ✓")).join(" & ");
+
 // As on the site: hidden only when every credit is blocked, a joint credit when all of it is.
 export const isBlocked = (entry: ChapterEntry, blocked: Set<string>) => {
   const groups = entry.groups ?? [];
@@ -542,7 +546,7 @@ export const parseChapters = (
   const chapters = kept.map((entry, index): Chapter => {
     const volume = volumeOf(entry);
     const date = entry.date ?? entry.added;
-    const groups = (entry.groups ?? []).join(" & ");
+    const groups = creditOf(entry);
     return {
       chapterId: toChapterId(entry.id),
       sourceManga,

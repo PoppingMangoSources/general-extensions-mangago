@@ -84,8 +84,11 @@ void test("every search id is one the app accepts, with a chip's tag and publish
   assert.deepEqual(unsafeIds(form.getSections()), []);
 });
 
-void test("the previous version's adult rating and bare spotlight still read", () => {
-  assert.deepEqual(getRatings(), ["safe", "erotica", "pornographic"]);
+void test("earlier ratings reset to Safe and Suggestive, a bare spotlight still reads", () => {
+  assert.deepEqual(getRatings(), ["safe", "suggestive"]);
+  state.toonkotsu_shown_ratings = ["safe", "pornographic", "adult"];
+  assert.deepEqual(getRatings(), ["safe", "pornographic"]);
+  delete state.toonkotsu_shown_ratings;
   assert.equal(getGenreSpotlight(), "Award Winning");
 });
 
@@ -96,7 +99,7 @@ void test("an edited search keeps a chip's sort and leaves defaults out", () => 
     publishers,
   );
   assert.deepEqual(form.getSearchQueryMetadata(), {
-    ratings: ["safe", "erotica", "pornographic"],
+    ratings: ["safe", "suggestive"],
     types: ["manga", "manhwa", "manhua", "oel"],
     year: "2024",
     sort: "rating",

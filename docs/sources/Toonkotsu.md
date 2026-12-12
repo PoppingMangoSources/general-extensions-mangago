@@ -45,8 +45,16 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
   site's answer to `sort=year&dir=asc`.
 - `/api/home/popular?period=`, `/api/top?kind=&page=` and `/api/most-viewed?days=` are the
   rankings. Only `top` pages. They do not filter by rating, so cards are filtered here.
-- Browse cards sorted by `updated` carry no latest chapter. `Updated This Week` asks
-  `/api/updates?ids=…&langs=en` once per page for those chapters.
+- Browse and ranking cards carry a chapter count (`chapters: 393` for Black Clover) and no
+  latest chapter (live, 2026-12-12). Every card row and search page asks
+  `/api/updates?ids=…&langs=en` once for the newest chapters (`{ mangaId, chapterId, label:
+  "Ch. 7", title, date }`), so subtitles read `Ch. 393 • ★ 7.5`; a count shows only for a title
+  with no English chapter. The updates name no group, so Updated This Week shows the chapter
+  alone; `/api/latest` chapters carry `groups`, so Latest Titles reads `Ch. 28 • Timeless Toons`.
+- A label is `Ch. 5.3`: its number is the first run of digits, not of digits and dots, which
+  matched the "." of "Ch." until alpha.33.
+- A group's own release is credited `Name (Official)`; chapters and rows show `Name ✓`, and the
+  block list still matches the bare name.
 - `/api/chapters/{id}` lists every upload with `pages`, `groups`, `alt` and `numbersReset`,
   oldest first (live, 2026-12-12). `parseChapters` numbers `sortingIndex` from the oldest and
   returns the list newest first. The reader takes its page count from there.
@@ -91,8 +99,9 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 - An empty list (a tag group the site does not answer) must still give `maxItemCount` 1: the SDK
   throws on 0 when the list is opened.
-- Content Ratings are the site's four; alpha.31 saved `adult` for the two adult ones, which reads
-  as both.
+- Content Ratings are the site's four, saved under `toonkotsu_shown_ratings` since alpha.33 so
+  every reader starts again from Safe and Suggestive; `toonkotsu_content_ratings` is no longer
+  read.
 - Blocked scanlation groups pick from `/api/groups` (`{ groups: [{ name }] }`); a saved name the
   site no longer lists stays in the list so it can be cleared.
 
@@ -101,8 +110,10 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 > ⚠️ The previous site's version saved its section order and hidden sections under
 > `toonkotsu_section_order` and `toonkotsu_hidden_sections`, and five of its ids (`most-read`,
 > `recently-added`, `latest`, `completed`, `genres`) name new rows. Reading those keys lifted
-> the five to the top of the home page, so the new layout uses `toonkotsu_home_order` and
-> `toonkotsu_hidden_home_sections` (`test/unit/ToonkotsuHome.test.ts`).
+> the five to the top of the home page, so the new layout uses its own keys
+> (`test/unit/ToonkotsuHome.test.ts`). Alpha.33 changed the default order and moved the saved
+> order to `toonkotsu_home_layout`, so an order saved under `toonkotsu_home_order` cannot hide it;
+> hidden rows stay in `toonkotsu_hidden_home_sections`.
 
 ## Device checks still owed
 

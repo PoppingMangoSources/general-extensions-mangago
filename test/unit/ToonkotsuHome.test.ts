@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-// A layout the previous site's version saved, whose ids partly match the new sections.
+// Layouts saved by the previous site's version and by earlier builds, whose ids partly match.
 const state: Record<string, unknown> = {
   toonkotsu_section_order: ["most-read", "recently-added", "latest", "completed", "genres"],
+  toonkotsu_home_order: ["popular", "updated", "latest"],
   toonkotsu_hidden_sections: ["latest"],
 };
 Object.assign(globalThis, {
@@ -15,32 +16,32 @@ Object.assign(globalThis, {
 
 const { getHiddenSections, getSectionOrder } = await import("../../src/Toonkotsu/forms/settings");
 
-void test("the home rows keep their order whatever the previous site's version saved", () => {
+void test("the home rows keep their order whatever an earlier version saved", () => {
   assert.deepEqual(getSectionOrder(), [
     "popular-week",
-    "popular",
+    "most-read",
     "recently-added",
     "genre",
-    "platform",
     "fresh",
+    "platform",
+    "best-of",
     "latest",
     "long",
     "gems",
-    "updated",
     "short",
     "completed",
-    "most-read",
+    "popular",
     "top-rated",
+    "updated",
     "most-viewed",
-    "best-of",
     "format",
     "genres",
   ]);
   assert.deepEqual(getHiddenSections(), []);
 });
 
-void test("an order saved for the new rows is kept, with new rows after it", () => {
-  state.toonkotsu_home_order = ["genres", "popular-week"];
-  assert.deepEqual(getSectionOrder().slice(0, 3), ["genres", "popular-week", "popular"]);
-  delete state.toonkotsu_home_order;
+void test("an order saved for the current rows is kept, with new rows after it", () => {
+  state.toonkotsu_home_layout = ["genres", "popular-week"];
+  assert.deepEqual(getSectionOrder().slice(0, 3), ["genres", "popular-week", "most-read"]);
+  delete state.toonkotsu_home_layout;
 });
