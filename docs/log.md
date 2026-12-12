@@ -95,3 +95,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-12: Toonkotsu (alpha.34) puts each detailed tag kind's chips on its own page, in search and settings, and the wiki records that Include Mode is the site's own `mode=any`.
 - 2026-12-12: Toonkotsu (alpha.35) shows the platform spotlight as chips by default.
 - 2026-12-12: Toonkotsu (alpha.36) swaps the genre and platform spotlights in the default home order and explains Show Sections.
+- 2026-12-12: Toonkotsu (alpha.37) adds the Adult Titles setting for search and browsed rows and the Hidden Uploads toggle.

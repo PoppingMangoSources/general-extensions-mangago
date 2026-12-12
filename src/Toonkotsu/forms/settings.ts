@@ -17,6 +17,8 @@ import {
 } from "@paperback/types";
 
 import {
+  BROWSE_ADULT_OPTIONS,
+  BROWSE_RATING_LADDER,
   CHIPS,
   CONTENT_RATING_OPTIONS,
   COVER_EDITION_OPTIONS,
@@ -64,8 +66,13 @@ export const getTypes = (): string[] => {
   return types.length ? types : TYPE_OPTIONS.map(({ id }) => id);
 };
 
+// The ratings search and the browsed rows ask the site for.
+export const getBrowseRatings = (): string[] =>
+  BROWSE_RATING_LADDER[stored(STATE_KEYS.BROWSE_ADULT, "same")] ?? getRatings();
+
 export const getShowSpoilers = () => stored(STATE_KEYS.SHOW_SPOILERS, false);
 export const getDeduplicateChapters = () => stored(STATE_KEYS.DEDUPLICATE_CHAPTERS, false);
+export const getHiddenUploads = () => stored(STATE_KEYS.HIDDEN_UPLOADS, false);
 export const getHiddenTags = () => stored<string[]>(STATE_KEYS.HIDDEN_TAGS, []);
 export const getHiddenDetailedTags = () => stored<string[]>(STATE_KEYS.HIDDEN_DETAILED_TAGS, []);
 export const getHiddenPublishers = () => stored<string[]>(STATE_KEYS.HIDDEN_PUBLISHERS, []);
@@ -88,6 +95,7 @@ export const getSettings = (): Settings => {
   const types = getTypes();
   return {
     ratings: getRatings(),
+    browse: getBrowseRatings(),
     origins: TYPE_OPTIONS.filter(({ id }) => types.includes(id)).map(({ origin }) => origin),
     native: stored<string>(STATE_KEYS.TITLE_LANGUAGE, "english") === "native",
     original: stored<string>(STATE_KEYS.COVER_EDITION, "english") === "original",
@@ -342,6 +350,22 @@ export class ToonkotsuSettingsForm extends Form {
           }),
         ],
       ),
+      Section(
+        {
+          id: "browse",
+          header: "Browse Rows and Search",
+          footer:
+            "What search and the rows the site browses show, which can tell erotica from pornographic. Most Popular This Week, Recently Added, Latest Titles and the Most Popular, Most Read, Top Rated and Most Viewed chips mark a title only as adult, so they always follow Content Ratings above.",
+        },
+        [
+          MenuRow("browse_adult", {
+            title: "Adult Titles",
+            value: stored(STATE_KEYS.BROWSE_ADULT, "same"),
+            items: BROWSE_ADULT_OPTIONS,
+            onSelect: Application.Selector(this as ToonkotsuSettingsForm, "handleBrowseAdult"),
+          }),
+        ],
+      ),
       Section({ id: "display", header: "Titles and Covers" }, [
         MenuRow("title_language", {
           title: "Titles",
@@ -360,7 +384,8 @@ export class ToonkotsuSettingsForm extends Form {
         {
           id: "title_pages",
           header: "Title Pages",
-          footer: "Deduplicating keeps the site's first upload of each chapter.",
+          footer:
+            "Deduplicate Chapters keeps the upload the site lists first for each chapter, or another group's when that one is blocked. Hidden Uploads adds the other uploads the site keeps for a chapter but leaves out of its list; their group is unknown, and some are no longer stored and will not open.",
         },
         [
           ToggleRow("show_spoilers", {
@@ -377,6 +402,14 @@ export class ToonkotsuSettingsForm extends Form {
             onValueChange: Application.Selector(
               this as ToonkotsuSettingsForm,
               "handleDeduplicateChapters",
+            ),
+          }),
+          ToggleRow("hidden_uploads", {
+            title: "Hidden Uploads",
+            value: getHiddenUploads(),
+            onValueChange: Application.Selector(
+              this as ToonkotsuSettingsForm,
+              "handleHiddenUploads",
             ),
           }),
         ],
@@ -482,6 +515,16 @@ export class ToonkotsuSettingsForm extends Form {
 
   async handleDeduplicateChapters(value: boolean): Promise<void> {
     Application.setState(value, STATE_KEYS.DEDUPLICATE_CHAPTERS);
+  }
+
+  async handleHiddenUploads(value: boolean): Promise<void> {
+    Application.setState(value, STATE_KEYS.HIDDEN_UPLOADS);
+  }
+
+  async handleBrowseAdult(value: string): Promise<void> {
+    save(STATE_KEYS.BROWSE_ADULT, value);
+    Application.invalidateDiscoverSections();
+    this.reloadForm();
   }
 
   async handleHiddenPublishers(value: string[]): Promise<void> {

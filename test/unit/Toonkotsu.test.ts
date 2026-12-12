@@ -26,6 +26,7 @@ import { parseSlices } from "../../src/Toonkotsu/utils";
 
 const settings: Settings = {
   ratings: ["safe", "suggestive"],
+  browse: ["safe", "suggestive"],
   origins: ["ja", "ko", "zh", "en"],
   native: false,
   original: false,
@@ -128,7 +129,7 @@ void test("chapters come newest first, with their volumes, groups and dates", ()
       ],
     },
     sourceManga,
-    { blocked: new Set(), deduplicate: false },
+    { blocked: new Set(), deduplicate: false, hidden: false },
   );
   assert.deepEqual(
     chapters.map(({ chapterId, chapNum, volume, title, version, sortingIndex }) => [
@@ -148,11 +149,41 @@ void test("chapters come newest first, with their volumes, groups and dates", ()
   assert.equal(chapters[0]?.publishDate?.toISOString(), "2026-12-01T00:00:00.000Z");
 });
 
+void test("hidden uploads follow their listed chapter only when asked for", () => {
+  const response = {
+    chapters: [
+      entry("c1", "1", { also: ["wd84ze5xk~x~c1", "wd84ze5xk~x~h1", "wd84ze5xk~x~c2"] }),
+      entry("c2", "2", { also: ["wd84ze5xk~x~h1", "wd84ze5xk~x~h2"] }),
+    ],
+  };
+  const rows = (hidden: boolean) =>
+    parseChapters(response, sourceManga, { blocked: new Set(), deduplicate: false, hidden }).map(
+      ({ chapterId, chapNum, version, sortingIndex }) => [
+        chapterId,
+        chapNum,
+        version,
+        sortingIndex,
+      ],
+    );
+  assert.deepEqual(rows(false), [
+    ["wd84ze5xk:x:c2", 2, "Group A", 2],
+    ["wd84ze5xk:x:c1", 1, "Group A", 1],
+  ]);
+  // A listed upload is never repeated, and a hidden one shared by two chapters appears once.
+  assert.deepEqual(rows(true), [
+    ["wd84ze5xk:x:h2", 2, "Hidden Upload", 4],
+    ["wd84ze5xk:x:c2", 2, "Group A", 3],
+    ["wd84ze5xk:x:h1", 1, "Hidden Upload", 2],
+    ["wd84ze5xk:x:c1", 1, "Group A", 1],
+  ]);
+});
+
 void test("an official release is credited with a check mark, not in brackets", () => {
   const credit = (groups: string[]) =>
     parseChapters({ chapters: [entry("c1", "1", { groups })] }, sourceManga, {
       blocked: blockedGroupKeys(["Group B"]),
       deduplicate: false,
+      hidden: false,
     })[0]?.version;
   assert.equal(credit(["VIZ Media (Official)"]), "VIZ Media ✓");
   assert.equal(credit(["Group A", "Kodansha (official)"]), "Group A & Kodansha ✓");
@@ -185,9 +216,11 @@ void test("deduplicating keeps the site's first upload, or another group's when 
     ],
   };
   const ids = (blocked: string[], deduplicate: boolean) =>
-    parseChapters(response, sourceManga, { blocked: blockedGroupKeys(blocked), deduplicate }).map(
-      ({ chapterId }) => chapterId.split(":").pop(),
-    );
+    parseChapters(response, sourceManga, {
+      blocked: blockedGroupKeys(blocked),
+      deduplicate,
+      hidden: false,
+    }).map(({ chapterId }) => chapterId.split(":").pop());
   assert.deepEqual(ids([], true), ["a2", "b1"]);
   assert.deepEqual(ids(["group b"], true), ["a2", "a1"]);
   assert.deepEqual(ids(["Group B"], false), ["a2", "a1"]);
@@ -196,8 +229,11 @@ void test("deduplicating keeps the site's first upload, or another group's when 
 void test("a joint credit is hidden only when every group in it is blocked", () => {
   const response = { chapters: [entry("x", "1", { groups: ["Group A & Group B"] })] };
   const count = (blocked: string[]) =>
-    parseChapters(response, sourceManga, { blocked: blockedGroupKeys(blocked), deduplicate: false })
-      .length;
+    parseChapters(response, sourceManga, {
+      blocked: blockedGroupKeys(blocked),
+      deduplicate: false,
+      hidden: false,
+    }).length;
   assert.equal(count(["Group A"]), 1);
   assert.equal(count(["Group A", "Group B"]), 0);
 });
@@ -215,7 +251,7 @@ void test("numbering that restarts each volume keeps the same number in two volu
       ],
     },
     sourceManga,
-    { blocked: new Set(), deduplicate: true },
+    { blocked: new Set(), deduplicate: true, hidden: false },
   );
   // The app would otherwise group each volume's chapter 1 as versions of one chapter.
   assert.deepEqual(
@@ -234,7 +270,7 @@ void test("numbers that do not restart keep their value in every volume", () => 
   const chapters = parseChapters(
     { chapters: [entry("a", "1", { volume: "1" }), entry("b", "1", { volume: "2" })] },
     sourceManga,
-    { blocked: new Set(), deduplicate: false },
+    { blocked: new Set(), deduplicate: false, hidden: false },
   );
   assert.deepEqual(
     chapters.map(({ chapNum }) => chapNum),
@@ -379,4 +415,28 @@ void test("detailed tags are read from their kind's chips", () => {
     { id: "12", rated: 0, title: "Rock & Roll" },
     { id: "13", rated: 2, title: "Nudity" },
   ]);
+});
+
+void test("a hidden upload's pages are counted from where the image host stops", async () => {
+  const { countPages } = await import("../../src/Toonkotsu/network");
+  const asked: number[] = [];
+  const count = async (pages: number, guess: number) => {
+    asked.length = 0;
+    Object.assign(globalThis, {
+      Application: {
+        scheduleRequest: async ({ url }: { url: string }) => {
+          const index = Number(url.split("/").pop());
+          asked.push(index);
+          return [{ url, status: index < pages ? 200 : 404, headers: {} }, new ArrayBuffer(0)];
+        },
+      },
+    });
+    return countPages("wd84ze5xk~x~h1", guess);
+  };
+  assert.equal(await count(12, 12), 12);
+  assert.equal(asked.length, 3, "a right guess costs one round");
+  assert.equal(await count(37, 12), 37);
+  assert.equal(await count(5, 12), 5);
+  assert.equal(await count(1, 1), 1);
+  assert.equal(await count(0, 12), 0, "an upload with no first page is gone");
 });

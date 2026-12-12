@@ -15,6 +15,8 @@ export const STATE_KEYS = {
   COVER_EDITION: "toonkotsu_cover_edition",
   SHOW_SPOILERS: "toonkotsu_show_spoilers",
   DEDUPLICATE_CHAPTERS: "toonkotsu_deduplicate_chapters",
+  HIDDEN_UPLOADS: "toonkotsu_hidden_uploads",
+  BROWSE_ADULT: "toonkotsu_browse_adult",
   HIDDEN_TAGS: "toonkotsu_hidden_tags",
   HIDDEN_DETAILED_TAGS: "toonkotsu_hidden_detailed_tags",
   HIDDEN_PUBLISHERS: "toonkotsu_hidden_publishers",
@@ -268,6 +270,20 @@ export const ROTATING_PLATFORM_COUNT = 15;
 
 export const DEFAULT_CONTENT_RATINGS = ["safe", "suggestive"];
 
+// What search and the rows the site browses ask for; the site tells the adult ratings apart there.
+export const BROWSE_ADULT_OPTIONS: Tag[] = [
+  { id: "same", title: "Same as Content Ratings" },
+  { id: "none", title: "Safe & Suggestive" },
+  { id: "erotica", title: "Up to Erotica" },
+  { id: "pornographic", title: "Up to Pornographic" },
+];
+
+export const BROWSE_RATING_LADDER: Record<string, string[]> = {
+  none: ["safe", "suggestive"],
+  erotica: ["safe", "suggestive", "erotica"],
+  pornographic: ["safe", "suggestive", "erotica", "pornographic"],
+};
+
 export const CONTENT_RATING_OPTIONS: Tag[] = [
   { id: "safe", title: "Safe" },
   { id: "suggestive", title: "Suggestive" },
@@ -492,6 +508,8 @@ export interface ChapterEntry {
   groups?: string[] | null;
   // The upload the site lists after another group's for the same chapter.
   alt?: boolean;
+  // Other uploads of this chapter, including ones the site leaves out of its list.
+  also?: string[] | null;
 }
 
 export interface ChaptersResponse {
@@ -515,6 +533,8 @@ export interface SiteTag {
 
 export interface Settings {
   ratings: string[];
+  // What the site's browse is asked for, which can tell erotica from pornographic.
+  browse: string[];
   origins: string[];
   native: boolean;
   original: boolean;

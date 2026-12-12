@@ -39,8 +39,13 @@ Object.assign(globalThis, {
   },
 });
 
-const { ToonkotsuSettingsForm, getRatings, getGenreSpotlight, getPlatformSpotlight } =
-  await import("../../src/Toonkotsu/forms/settings");
+const {
+  ToonkotsuSettingsForm,
+  getBrowseRatings,
+  getRatings,
+  getGenreSpotlight,
+  getPlatformSpotlight,
+} = await import("../../src/Toonkotsu/forms/settings");
 const { ToonkotsuSearchForm } = await import("../../src/Toonkotsu/forms/search");
 
 const tags = [
@@ -157,6 +162,19 @@ void test("the platform spotlight shows chips until one is chosen, the genre one
   assert.equal(getPlatformSpotlight(), "rotate");
   state.toonkotsu_platform_spotlight = saved;
   state.toonkotsu_genre_spotlight = savedGenre;
+});
+
+void test("search and browsed rows follow Content Ratings until Adult Titles says otherwise", () => {
+  state.toonkotsu_shown_ratings = ["safe", "erotica"];
+  assert.deepEqual(getBrowseRatings(), ["safe", "erotica"]);
+  state.toonkotsu_browse_adult = "pornographic";
+  assert.deepEqual(getBrowseRatings(), ["safe", "suggestive", "erotica", "pornographic"]);
+  state.toonkotsu_browse_adult = "none";
+  assert.deepEqual(getBrowseRatings(), ["safe", "suggestive"]);
+  const form = new ToonkotsuSearchForm({ title: "" }, tags, publishers);
+  assert.deepEqual(form.getSearchQueryMetadata().ratings, ["safe", "suggestive"]);
+  delete state.toonkotsu_browse_adult;
+  delete state.toonkotsu_shown_ratings;
 });
 
 void test("earlier ratings reset to Safe and Suggestive, a bare spotlight still reads", () => {

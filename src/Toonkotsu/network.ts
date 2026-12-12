@@ -53,8 +53,10 @@ export class ToonkotsuInterceptor extends PaperbackInterceptor {
       });
     }
     // A tall page comes as an SVG of stacked slices, which the reader cannot decode.
+    // A hidden upload's pages are counted with bodiless HEAD requests.
     if (
       request.url.includes("/api/page/") &&
+      data.byteLength > 0 &&
       (response.mimeType ?? header("content-type")).includes("svg")
     ) {
       return stitchSlices(Application.arrayBufferToUTF8String(data));
@@ -168,3 +170,36 @@ export const resolveTitleId = async (oldId: string): Promise<string> => {
 
 export const pageUrl = (chapterId: string, index: number) =>
   `${IMAGE_URL}/api/page/${chapterId}/data/${index}`;
+
+const MOST_PAGES = 2000;
+
+// The image host answers 404 past an upload's last page. A hidden upload usually has as many
+// pages as its chapter's listed one, so the first round asks around that; one with no first
+// page is no longer stored. Each later round asks several pages at once.
+export const countPages = async (chapterId: string, guess: number): Promise<number> => {
+  const exists = async (index: number) => {
+    const [response] = await Application.scheduleRequest({
+      url: pageUrl(chapterId, index),
+      method: "HEAD",
+    });
+    return !(response.status === 404 && response.url.startsWith(IMAGE_URL));
+  };
+  const start = Math.max(1, guess);
+  const [first, last, past] = await Promise.all([exists(0), exists(start - 1), exists(start)]);
+  if (!first) return 0;
+  if (last && !past) return start;
+  // The highest page known to exist and the lowest known not to.
+  let low = last ? start : 0;
+  let high = last ? MOST_PAGES : start - 1;
+  while (high - low > 1) {
+    const step = Math.max(1, Math.ceil((high - low) / 8));
+    const asked: number[] = [];
+    for (let index = low + step; index < high; index += step) asked.push(index);
+    const found = await Promise.all(asked.map(exists));
+    asked.forEach((index, position) => {
+      if (found[position]) low = Math.max(low, index);
+      else high = Math.min(high, index);
+    });
+  }
+  return low + 1;
+};

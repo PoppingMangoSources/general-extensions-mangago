@@ -101,6 +101,17 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 ## Forms
 
+- Adult Titles (Browse Rows and Search, since alpha.37) sets the `rating` asked of `/api/browse`
+  and the search form's default ratings: Same as Content Ratings (default), Safe & Suggestive,
+  Up to Erotica or Up to Pornographic. Ranking and list rows flag a card only as `adult`, so they
+  keep following Content Ratings.
+- Hidden Uploads (off by default, since alpha.37) adds each chapter's `also` ids the list leaves
+  out, credited "Hidden Upload" with the listed chapter's number. The site's title payload
+  carries `also` on every chapter (captured December 2026). Their page count is not in the list:
+  `countPages` asks the image host with HEAD requests, starting at the listed upload's count;
+  a 404 for page 0 means the upload is no longer stored. The interceptor leaves the bodiless HEAD
+  answers alone.
+
 - Since alpha.36 the default order puts the platform spotlight fourth and the genre spotlight
   sixth, around New and Popular Right Now. A dragged order is saved whole and keeps its places.
 - The Platform Spotlight defaults to Show as Chips (since alpha.35) and the Genre Spotlight to

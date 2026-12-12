@@ -36,7 +36,7 @@ import {
   type TriState,
 } from "../models";
 import { fromId, toId } from "../parsers";
-import { DetailedKindForm, getRatings, getTypes } from "./settings";
+import { DetailedKindForm, getBrowseRatings, getTypes } from "./settings";
 
 const TRI_STATE_FOOTER = "Tap once to include, twice to exclude.";
 
@@ -105,7 +105,7 @@ export class ToonkotsuSearchForm extends AdvancedSearchForm {
     this.detailed = metadata.detailed ?? {};
     this.weight = one(metadata.weight);
     this.spoilers = metadata.spoilers ?? false;
-    this.ratings = metadata.ratings ?? getRatings();
+    this.ratings = metadata.ratings ?? getBrowseRatings();
     this.types = metadata.types ?? getTypes();
     this.statuses = metadata.statuses ?? [];
     this.demographics = metadata.demographics ?? [];

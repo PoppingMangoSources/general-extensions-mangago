@@ -23,6 +23,7 @@ import {
 import { ToonkotsuSearchForm } from "./forms/search";
 import {
   getDeduplicateChapters,
+  getHiddenUploads,
   getGenreSpotlight,
   getHiddenGroups,
   getHiddenSections,
@@ -55,6 +56,7 @@ import {
 } from "./models";
 import {
   fetchBrowse,
+  countPages,
   fetchChapters,
   fetchCovers,
   fetchLatest,
@@ -396,7 +398,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     const asked = new Set(tags.map((tag) => tag.toLowerCase()));
     const blocked = [...settings.tags].filter((tag) => !asked.has(tag));
     const data = await fetchBrowse({
-      rating: joined(settings.ratings),
+      rating: joined(settings.browse),
       origin: settings.origins.length < TYPE_OPTIONS.length ? joined(settings.origins) : undefined,
       ...params,
       tags: joined(tags),
@@ -408,7 +410,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     return {
       cards: data.items ?? [],
       hasNext: pagedList(data, page),
-      shown: { ...settings, tags: new Set(blocked) },
+      shown: { ...settings, ratings: settings.browse, tags: new Set(blocked) },
     };
   }
 
@@ -462,7 +464,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     const types = meta.types?.length ? meta.types : undefined;
     const shown: Settings = {
       ...settings,
-      ratings: meta.ratings?.length ? meta.ratings : settings.ratings,
+      browse: meta.ratings?.length ? meta.ratings : settings.browse,
       origins: types
         ? TYPE_OPTIONS.filter(({ id }) => types.includes(id)).map(({ origin }) => origin)
         : settings.origins,
@@ -536,10 +538,12 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     return parseChapters(await fetchChapters(sourceManga.mangaId), sourceManga, {
       blocked: blockedGroupKeys(getHiddenGroups()),
       deduplicate: getDeduplicateChapters(),
+      hidden: getHiddenUploads(),
     });
   }
 
-  // The chapter list is where the site says how many pages an upload has.
+  // The chapter list is where the site says how many pages an upload has. A hidden upload is
+  // in it only as another's `also`, so its pages are counted from the image host.
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
     const id = fromChapterId(chapter.chapterId);
     const [contentId] = id.split("~");
@@ -547,7 +551,9 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
       throw new Error("This chapter is from Toonkotsu's previous site. Refresh the chapter list.");
     }
     const { chapters = [] } = await fetchChapters(contentId);
-    const count = chapters.find((entry) => entry.id === id)?.pages;
+    const count =
+      chapters.find((entry) => entry.id === id)?.pages ??
+      (await countPages(id, chapters.find((entry) => entry.also?.includes(id))?.pages ?? 1));
     if (!count) throw new Error("This upload is no longer on Toonkotsu.");
     return {
       id: chapter.chapterId,

@@ -490,6 +490,8 @@ export const isBlocked = (entry: ChapterEntry, blocked: Set<string>) => {
 export interface ChapterOptions {
   blocked: Set<string>;
   deduplicate: boolean;
+  // Add each chapter's uploads that the site leaves out of its list, after the listed one.
+  hidden: boolean;
 }
 
 // The list comes oldest first. Deduplicating keeps the upload the site shows first for each
@@ -497,7 +499,7 @@ export interface ChapterOptions {
 export const parseChapters = (
   response: ChaptersResponse,
   sourceManga: SourceManga,
-  { blocked, deduplicate }: ChapterOptions,
+  { blocked, deduplicate, hidden }: ChapterOptions,
 ): Chapter[] => {
   // Numbering that restarts each volume repeats a number across volumes.
   const reset = response.numbersReset === true;
@@ -518,6 +520,20 @@ export const parseChapters = (
       kept[position] = entry;
     }
   }
+  // A hidden upload is known only by its id, so it borrows its chapter's number and title.
+  const listed = new Set((response.chapters ?? []).map(({ id }) => id));
+  const added = new Set<string>();
+  const rows = hidden
+    ? kept.flatMap((entry) => [
+        entry,
+        ...(entry.also ?? [])
+          .filter((id) => !listed.has(id) && !added.has(id))
+          .map((id) => {
+            added.add(id);
+            return { ...entry, id, groups: [], pages: null };
+          }),
+      ])
+    : kept;
   const volumeOf = (entry: ChapterEntry) => Number.parseFloat(String(entry.volume ?? ""));
   const numberOf = (entry: ChapterEntry) => Number.parseFloat(entry.number ?? "");
   // The app groups uploads by chapter number alone, so a restarted number takes its volume as a
@@ -543,10 +559,10 @@ export const parseChapters = (
     return Number(`${whole}${String(suffix).padStart(width, "0")}`);
   };
 
-  const chapters = kept.map((entry, index): Chapter => {
+  const chapters = rows.map((entry, index): Chapter => {
     const volume = volumeOf(entry);
     const date = entry.date ?? entry.added;
-    const groups = creditOf(entry);
+    const groups = added.has(entry.id) ? "Hidden Upload" : creditOf(entry);
     return {
       chapterId: toChapterId(entry.id),
       sourceManga,
