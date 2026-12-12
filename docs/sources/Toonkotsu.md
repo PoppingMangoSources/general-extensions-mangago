@@ -101,6 +101,8 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 ## Forms
 
+- Since alpha.36 the default order puts the platform spotlight fourth and the genre spotlight
+  sixth, around New and Popular Right Now. A dragged order is saved whole and keeps its places.
 - The Platform Spotlight defaults to Show as Chips (since alpha.35) and the Genre Spotlight to
   Rotate Daily. A choice is saved only when picked, so installs that never picked one follow
   the default.

@@ -103,7 +103,7 @@ class HomeSectionsForm extends Form {
   override getSections() {
     const hidden = getHiddenSections();
     return [
-      Section("visible_sections", [
+      Section({ id: "visible_sections", footer: "Include or exclude sections from Discover." }, [
         SelectRow("visible_sections", {
           title: "Show Sections",
           layout: "list",
