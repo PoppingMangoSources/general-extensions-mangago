@@ -16,12 +16,23 @@ const state: Record<string, unknown> = {
 };
 const kindPage =
   '<a data-baka-link="12" data-rated="0"><span class="tag-name">Rock &amp; Roll</span></a>';
+// Selectors stay plain names so the id walk reads them; the registry finds their form again.
+const selectorBases = new Map<string, Record<string, (...args: unknown[]) => unknown>>();
 Object.assign(globalThis, {
   Application: {
     getState: (key: string) => state[key],
     setState: (value: unknown, key: string) => (state[key] = value),
     invalidateDiscoverSections: () => undefined,
-    Selector: (_base: object, name: string) => name,
+    Selector: (base: Record<string, (...args: unknown[]) => unknown>, name: string) => {
+      selectorBases.set(name, base);
+      return name;
+    },
+    SelectorRegistry: {
+      selector:
+        (name: string) =>
+        (...args: unknown[]) =>
+          selectorBases.get(name)?.[name]?.(...args),
+    },
     getDefaultUserAgent: async () => "test",
     scheduleRequest: async () => [{ status: 200, headers: {} }, new ArrayBuffer(0)],
     arrayBufferToUTF8String: () => kindPage,
@@ -82,6 +93,57 @@ void test("every search id is one the app accepts, with a chip's tag and publish
   );
   await openAll(form.getSections());
   assert.deepEqual(unsafeIds(form.getSections()), []);
+});
+
+type Chip = { id: string; type: string; onSelect?: string; form?: unknown };
+
+// A kind's page has to hold its chips: a select row there opened a second page with them.
+const openKind = async (sections: unknown[], kindId: string) => {
+  const row = (sections as { items: { id: string; form?: Opened }[] }[])
+    .flatMap((section) => section.items)
+    .find((item) => item.id === kindId);
+  assert.ok(row?.form, `${kindId} opens a page`);
+  row.form.formDidAppear?.();
+  await settle();
+  const items = (row.form.getSections() as { type: string; items: Chip[] }[]).flatMap((section) =>
+    section.items.map((item) => ({ ...item, section: section.type })),
+  );
+  return { form: row.form, items };
+};
+
+const tap = async (chip: Chip | undefined) => {
+  assert.ok(chip?.onSelect, "the chip can be tapped");
+  const name = chip.onSelect;
+  await selectorBases.get(name)?.[name]?.();
+};
+
+void test("a detailed kind shows its tags on its own page, and a tap reaches the search", async () => {
+  const form = new ToonkotsuSearchForm({ title: "" }, tags, publishers);
+  const kind = await openKind(form.getSections(), "kind_537");
+  assert.deepEqual(
+    kind.items.map(({ id, type, section, form: nested }) => ({ id, type, section, nested })),
+    [{ id: "12", type: "labelRow", section: "flowSection", nested: undefined }],
+  );
+  await tap(kind.items[0]);
+  assert.deepEqual(form.getSearchQueryMetadata().detailed, { "12": "included" });
+  await tap((await openKind(form.getSections(), "kind_537")).items[0]);
+  assert.deepEqual(form.getSearchQueryMetadata().detailed, { "12": "excluded" });
+});
+
+void test("a hidden detailed tag is chosen on its kind's page and saved", async () => {
+  const settings = new ToonkotsuSettingsForm(tags, publishers, []);
+  const hidden = collectForms(settings.getSections()).find((page) =>
+    (page.getSections() as { id?: string }[]).some((section) => section.id === "kinds"),
+  );
+  assert.ok(hidden, "the hidden detailed tags page exists");
+  const kind = await openKind(hidden.getSections(), "kind_537");
+  assert.deepEqual(
+    kind.items.map(({ id, type }) => ({ id, type })),
+    [{ id: "12", type: "labelRow" }],
+  );
+  await tap(kind.items[0]);
+  assert.deepEqual(state.toonkotsu_hidden_detailed_tags, ["12"]);
+  delete state.toonkotsu_hidden_detailed_tags;
 });
 
 void test("earlier ratings reset to Safe and Suggestive, a bare spotlight still reads", () => {

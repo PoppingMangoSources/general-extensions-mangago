@@ -12,6 +12,7 @@ import {
   SelectSection,
   ToggleRow,
   TriStateSelectRow,
+  TriStateSelectSection,
   type SearchQuery,
   type Tag,
 } from "@paperback/types";
@@ -41,8 +42,18 @@ const TRI_STATE_FOOTER = "Tap once to include, twice to exclude.";
 
 const first = (value: string[]) => value[0] ?? "";
 
-// Tag rows are built from the site's lists, so each needs its own handler; each replaces only
-// its own tags in the shared selection.
+const pick = (all: TriState, items: Tag[]): TriState =>
+  Object.fromEntries(Object.entries(all).filter(([tag]) => items.some((item) => item.id === tag)));
+
+// Each list replaces only its own tags in the shared selection.
+const replaceTags = (all: TriState, items: Tag[], selected: TriState): TriState => ({
+  ...Object.fromEntries(
+    Object.entries(all).filter(([tag]) => !items.some((item) => item.id === tag)),
+  ),
+  ...selected,
+});
+
+// Tag rows are built from the site's lists, so each needs its own handler.
 const tagRow = (
   form: Form,
   id: string,
@@ -54,19 +65,12 @@ const tagRow = (
   TriStateSelectRow(id, {
     title,
     layout: "flow",
-    value: Object.fromEntries(
-      Object.entries(get()).filter(([tag]) => items.some((item) => item.id === tag)),
-    ),
+    value: pick(get(), items),
     items,
     allowExclusion: true,
     allowEmptySelection: true,
     onValueChange: closureSelector(form, id, async (selected: TriState) =>
-      set({
-        ...Object.fromEntries(
-          Object.entries(get()).filter(([tag]) => !items.some((item) => item.id === tag)),
-        ),
-        ...selected,
-      }),
+      set(replaceTags(get(), items, selected)),
     ),
   });
 
@@ -187,16 +191,23 @@ export class ToonkotsuSearchForm extends AdvancedSearchForm {
         },
         [
           ...DETAILED_TAG_KINDS.map((kind) => {
-            const form: DetailedKindForm = new DetailedKindForm(kind, (items) =>
-              tagRow(
-                form,
-                `detailed_${kind.id}`,
-                kind.title,
+            const form: DetailedKindForm = new DetailedKindForm(kind, (items) => {
+              const id = `detailed_${kind.id}`;
+              // The section edits this object in place before calling the handler.
+              const value = pick(this.detailed, items);
+              return TriStateSelectSection(form, {
+                id,
+                footer: TRI_STATE_FOOTER,
+                layout: "flow",
+                value,
                 items,
-                () => this.detailed,
-                (value) => (this.detailed = value),
-              ),
-            );
+                allowExclusion: true,
+                allowEmptySelection: true,
+                onValueChange: closureSelector(form, id, async () => {
+                  this.detailed = replaceTags(this.detailed, items, value);
+                }),
+              });
+            });
             return NavigationRow(`kind_${kind.id}`, { title: kind.title, form });
           }),
           SelectRow("weight", {

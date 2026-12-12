@@ -10,8 +10,9 @@ import {
   NavigationRow,
   Section,
   SelectRow,
+  SelectSection,
   ToggleRow,
-  type FormItemElement,
+  type FormSectionElement,
   type Tag,
 } from "@paperback/types";
 
@@ -147,15 +148,16 @@ export class DetailedKindForm extends Form {
   private tags?: DetailedTag[];
   private error?: string;
   private readonly kind: (typeof DETAILED_TAG_KINDS)[number];
-  private readonly row: (items: Tag[]) => FormItemElement<unknown>;
+  private readonly section: (items: Tag[]) => FormSectionElement<unknown>;
 
+  // The chips sit on this page itself; a select row here would open a second page holding them.
   constructor(
     kind: (typeof DETAILED_TAG_KINDS)[number],
-    row: (items: Tag[]) => FormItemElement<unknown>,
+    section: (items: Tag[]) => FormSectionElement<unknown>,
   ) {
     super();
     this.kind = kind;
-    this.row = row;
+    this.section = section;
   }
 
   override formDidAppear() {
@@ -174,12 +176,11 @@ export class DetailedKindForm extends Form {
 
   override getSections() {
     return [
-      Section(
-        String(this.kind.id),
-        this.tags
-          ? [this.row(this.tags.map(({ id, title }) => ({ id, title })))]
-          : [LabelRow("loading", { title: this.error ?? "Loading the tags…" })],
-      ),
+      this.tags
+        ? this.section(this.tags.map(({ id, title }) => ({ id, title })))
+        : Section(String(this.kind.id), [
+            LabelRow("loading", { title: this.error ?? "Loading the tags…" }),
+          ]),
     ];
   }
 }
@@ -242,15 +243,26 @@ class BlockedDetailedTagsForm extends Form {
             "The site's detailed tags, by kind. Titles with any of these are left out of Discover and search.",
         },
         DETAILED_TAG_KINDS.map((kind) => {
-          const form: DetailedKindForm = new DetailedKindForm(kind, (items) =>
-            blockedRow(
-              form,
-              `detailed_${kind.id}`,
-              kind.title,
-              STATE_KEYS.HIDDEN_DETAILED_TAGS,
+          const form: DetailedKindForm = new DetailedKindForm(kind, (items) => {
+            const id = `detailed_${kind.id}`;
+            const key = STATE_KEYS.HIDDEN_DETAILED_TAGS;
+            // The section edits this array in place before calling the handler.
+            const value = stored<string[]>(key, []).filter((saved) =>
+              items.some((item) => item.id === saved),
+            );
+            return SelectSection(form, {
+              id,
+              layout: "flow",
+              footer: "Titles with any selected tag are left out of Discover and search.",
+              value,
               items,
-            ),
-          );
+              minItemCount: 0,
+              maxItemCount: Math.max(2, items.length),
+              onValueChange: closureSelector(form, id, async () =>
+                replaceSubset(key, items, value),
+              ),
+            });
+          });
           return NavigationRow(`kind_${kind.id}`, { title: kind.title, form });
         }),
       ),

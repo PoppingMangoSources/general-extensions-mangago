@@ -92,3 +92,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   (Webtoons genre), TempleScan (always vertical, as Aidoku's) and RokariComics (Type row, as Aidoku's
   MangaThemesia); Rokari's genres moved to `.seriestugenre`. MGRead and MyReadingManga stay unset.
 - 2026-12-12: MangaHere and RokariComics pages record the reader type sources, the Rokari genre selector and the MangaHere reader failure seen on both commits.
+- 2026-12-12: Toonkotsu (alpha.34) puts each detailed tag kind's chips on its own page, in search and settings, and the wiki records that Include Mode is the site's own `mode=any`.

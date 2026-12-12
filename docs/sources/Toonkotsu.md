@@ -68,6 +68,16 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
   `data-baka-link` and `data-rated` (1 suggestive, 2 adult); the settings read a kind when it is
   opened.
 
+> ⚠️ A kind's page must hold its chips as a `TriStateSelectSection` (search) or `SelectSection`
+> (settings). A `TriStateSelectRow` or `SelectRow` there is itself a link, so until alpha.34 a
+> kind opened a page with one "0 items" row, and that row opened the chips. Both sections edit
+> their `value` in place and call the handler with no argument, so the handler reads the object
+> it passed in.
+
+- Include Mode is the site's own: its December 2026 bundle sends `mode=any` only when more than
+  one genre or detailed tag is included. The search sends it whenever Any is picked, which
+  matches with a single tag.
+
 ## Title page
 
 - `GET /manga/{id}?_rsc=1` with `rsc: 1` returns the React payload. A missing title is a 200
@@ -119,7 +129,8 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 - A tall page renders whole; a normal page is passed through untouched.
 - An old library entry opens, moves onto its new id and keeps its chapter list.
-- The detailed tag lists load when opened (`formDidAppear` then `reloadForm`).
+- The detailed tag lists load when opened (`formDidAppear` then `reloadForm`), with the chips on
+  that page.
 - Tapping a staff name fills the Author or Artist row.
 - Settings and the search form open with no id error, and the tag pills cycle include, exclude
   and off.
