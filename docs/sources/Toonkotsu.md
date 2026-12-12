@@ -6,8 +6,9 @@ updated: 2026-12-12
 sources:
   - code: src/Toonkotsu/
   - code: test/unit/Toonkotsu.test.ts
+  - code: test/unit/ToonkotsuForms.test.ts
   - ext: https://toonkotsu.com
-verified_at: f09d9dc
+verified_at: pending
 ---
 
 # Toonkotsu
@@ -31,10 +32,17 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 ## Endpoints
 
 - `/api/browse` answers 36 cards a page with `page` and `pages` counting from zero. It takes
-  `rating` (four site ratings), `origin` (`ja,ko,zh,en`), `tags`/`without` by name, `bwithout`
-  by detailed tag id, `by` as the creator slug, `ch` as `min-max`, `from`/`to`, `score`,
-  `updated`/`added` in days, `letter` (`0` for #), `publisher`, `sort` and `dir=asc`, which
-  reverses the sort's natural order.
+  `rating` (four site ratings), `origin` (`ja,ko,zh,en`), `tags`/`without` by name, `mode=any`,
+  `btags`/`bwithout` by detailed tag id with `bweight` (0 Defining to 3 Incidental) and
+  `bspoil=1` for included ones, `by` as the creator slug, `ch` as `min-max`, `year` or
+  `from`/`to`, `score`, `updated`/`added` in days, `letter` (lowercase, `0` for #),
+  `publisher`, `sort` and `dir=asc`, which reverses the sort's natural order. The site's own
+  serializer (December 2026 bundle) has no exclusion mode: `without` always drops a title with
+  any one of them, so the search offers an include mode only.
+- The sort menu pairs each sort with its reversed label from the site (Most Read and Least
+  Read, Title A to Z and Z to A); an id ending `-reversed` sends `dir=asc`. Every pair returned
+  a different first page live on 2026-12-12; Oldest First opens on recent titles, which is the
+  site's answer to `sort=year&dir=asc`.
 - `/api/home/popular?period=`, `/api/top?kind=&page=` and `/api/most-viewed?days=` are the
   rankings. Only `top` pages. They do not filter by rating, so cards are filtered here.
 - Browse cards sorted by `updated` carry no latest chapter. `Updated This Week` asks
@@ -73,6 +81,21 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
   five-argument `drawImage` at the origin is relied on, and pixel buffers are bottom row first.
   Unverified on a device.
 
+## Forms
+
+> ⚠️ Genre, publisher and group names are not valid ids (`Award Winning`, `〇〇 Scans`), and
+> 1.0.0-alpha.31 crashed the settings and the search form on them. Every such id is `toId(name)`
+> and is decoded on change; the spotlights still read the bare names alpha.31 saved.
+> `test/unit/ToonkotsuForms.test.ts` walks both forms with `test/unit/helpers/ids.ts`, and a live
+> probe on 2026-12-12 found no refused id with the site's real lists.
+
+- An empty list (a tag group the site does not answer) must still give `maxItemCount` 1: the SDK
+  throws on 0 when the list is opened.
+- Content Ratings are the site's four; alpha.31 saved `adult` for the two adult ones, which reads
+  as both.
+- Blocked scanlation groups pick from `/api/groups` (`{ groups: [{ name }] }`); a saved name the
+  site no longer lists stays in the list so it can be cleared.
+
 ## Home rows
 
 > ⚠️ The previous site's version saved its section order and hidden sections under
@@ -87,3 +110,5 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 - An old library entry opens, moves onto its new id and keeps its chapter list.
 - The detailed tag lists load when opened (`formDidAppear` then `reloadForm`).
 - Tapping a staff name fills the Author or Artist row.
+- Settings and the search form open with no id error, and the tag pills cycle include, exclude
+  and off.

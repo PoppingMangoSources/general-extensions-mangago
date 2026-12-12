@@ -9,7 +9,6 @@ export const IMAGE_URL = "https://img.toonkotsu.com";
 // Keys from the previous site keep their names so the choices carry over.
 export const STATE_KEYS = {
   CONTENT_RATINGS: "toonkotsu_content_ratings",
-  BROWSE_REACH: "toonkotsu_browse_reach",
   TYPES: "toonkotsu_types",
   TITLE_LANGUAGE: "toonkotsu_title_language",
   COVER_EDITION: "toonkotsu_cover_edition",
@@ -97,7 +96,7 @@ export const SECTION_DEFINITIONS: Record<
   },
   [SECTIONS.COMPLETED]: {
     title: "Finished and Loved",
-    subtitle: "Completed series rated 8 or more",
+    subtitle: "Completed series, top rated first",
     type: DiscoverSectionType.simpleCarousel,
   },
   [SECTIONS.MOST_READ]: { title: "Most Read", type: DiscoverSectionType.genres },
@@ -262,12 +261,6 @@ export const PLATFORMS: [string, string][] = [
 // The first platforms in the site's order, which a rotating row picks from.
 export const ROTATING_PLATFORM_COUNT = 15;
 
-export const SETTINGS_RATING_OPTIONS: Tag[] = [
-  { id: "safe", title: "Safe" },
-  { id: "suggestive", title: "Suggestive" },
-  { id: "adult", title: "Adult" },
-];
-
 export const DEFAULT_CONTENT_RATINGS = ["safe", "suggestive"];
 
 export const CONTENT_RATING_OPTIONS: Tag[] = [
@@ -276,19 +269,6 @@ export const CONTENT_RATING_OPTIONS: Tag[] = [
   { id: "erotica", title: "Erotica" },
   { id: "pornographic", title: "Pornographic" },
 ];
-
-export const BROWSE_REACH_OPTIONS: Tag[] = [
-  { id: "same", title: "Same as Content Ratings" },
-  { id: "none", title: "Safe and Suggestive" },
-  { id: "erotica", title: "Up to Erotica" },
-  { id: "pornographic", title: "Up to Pornographic" },
-];
-
-export const RATING_LADDER: Record<string, string[]> = {
-  none: ["safe", "suggestive"],
-  erotica: ["safe", "suggestive", "erotica"],
-  pornographic: ["safe", "suggestive", "erotica", "pornographic"],
-};
 
 // The ids are the ones saved for the previous site.
 export const TYPE_OPTIONS = [
@@ -324,17 +304,32 @@ export const STATUS_OPTIONS: Tag[] = [
 ];
 
 export const TAG_MODE_OPTIONS: Tag[] = [
-  { id: "all", title: "All Tags" },
-  { id: "any", title: "Any Tag" },
+  { id: "all", title: "All" },
+  { id: "any", title: "Any" },
 ];
 
-export const SCORE_OPTIONS: Tag[] = [
-  { id: "any", title: "Any" },
-  ...[6, 7, 8, 9].map((score) => ({ id: String(score), title: `${score}+` })),
+export const SCORE_OPTIONS: Tag[] = [6, 7, 8, 9].map((score) => ({
+  id: String(score),
+  title: `${score}+`,
+}));
+
+// The site's presets, as the `min-max` it sends for each.
+export const CHAPTER_COUNT_OPTIONS: Tag[] = [
+  { id: "-30", title: "Up to 30" },
+  { id: "30-100", title: "30 to 100" },
+  { id: "100-200", title: "100 to 200" },
+  { id: "200-", title: "200 or More" },
+];
+
+// Each is the least weight a detailed tag may have on a title.
+export const WEIGHT_OPTIONS: Tag[] = [
+  { id: "0", title: "Defining" },
+  { id: "1", title: "Core" },
+  { id: "2", title: "Recurrent" },
+  { id: "3", title: "Incidental" },
 ];
 
 export const UPDATED_OPTIONS: Tag[] = [
-  { id: "any", title: "Any Time" },
   { id: "1", title: "Today" },
   { id: "7", title: "This Week" },
   { id: "30", title: "This Month" },
@@ -343,32 +338,32 @@ export const UPDATED_OPTIONS: Tag[] = [
 ];
 
 export const ADDED_OPTIONS: Tag[] = [
-  { id: "any", title: "Any Time" },
   { id: "7", title: "This Week" },
   { id: "30", title: "This Month" },
   { id: "90", title: "The Last 3 Months" },
 ];
 
 export const LETTER_OPTIONS: Tag[] = [
-  { id: "any", title: "Any" },
   // The site asks for titles starting with anything but a letter as `0`.
   { id: "0", title: "#" },
-  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((letter) => ({ id: letter, title: letter })),
+  ..."abcdefghijklmnopqrstuvwxyz".split("").map((id) => ({ id, title: id.toUpperCase() })),
 ];
 
-export const ORDER_OPTIONS: Tag[] = [
-  { id: "default", title: "Default" },
-  { id: "reversed", title: "Reversed" },
-];
-
+// The site's sorts and their reversed labels; `-reversed` asks it for `dir=asc`.
 export const SORT_OPTIONS = [
   { id: "relevance", label: "Best Match" },
   { id: "follows", label: "Most Read" },
+  { id: "follows-reversed", label: "Least Read" },
   { id: "rating", label: "Top Rated" },
+  { id: "rating-reversed", label: "Lowest Rated" },
   { id: "updated", label: "Latest Chapter" },
+  { id: "updated-reversed", label: "Oldest Update" },
   { id: "added", label: "Recently Added" },
-  { id: "title", label: "Title" },
-  { id: "year", label: "Year" },
+  { id: "added-reversed", label: "First Added" },
+  { id: "title", label: "Title, A to Z" },
+  { id: "title-reversed", label: "Title, Z to A" },
+  { id: "year", label: "Newest First" },
+  { id: "year-reversed", label: "Oldest First" },
 ];
 
 // The site's tag groups, by their `/api/tags` group id, in the order its filter lists them.
@@ -411,10 +406,14 @@ export interface DetailedTag {
 
 export type TriState = Record<string, "included" | "excluded">;
 
+// Tags are encoded names and the publisher a plain one; detailed tags are the site's ids.
 export type SearchMetadata = {
   list?: ListId;
   tags?: TriState;
   tagMode?: string;
+  detailed?: TriState;
+  weight?: string;
+  spoilers?: boolean;
   ratings?: string[];
   types?: string[];
   statuses?: string[];
@@ -424,14 +423,10 @@ export type SearchMetadata = {
   updated?: string;
   added?: string;
   letter?: string;
-  author?: string;
+  chapters?: string;
   year?: string;
-  yearFrom?: string;
-  yearTo?: string;
-  chaptersMin?: string;
-  chaptersMax?: string;
+  author?: string;
   sort?: string;
-  order?: string;
 };
 
 export type PageMetadata = {
@@ -515,7 +510,6 @@ export interface SiteTag {
 
 export interface Settings {
   ratings: string[];
-  browse: string[];
   origins: string[];
   native: boolean;
   original: boolean;

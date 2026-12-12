@@ -30,14 +30,14 @@ import {
   type SiteTag,
 } from "./models";
 
-// Tag names carry characters ids may not, so ids are the encoded name, as they were before.
-export const toTagId = (name: string): string =>
+// Tag, publisher and group names carry characters the app rejects in ids, so an id is the encoded name.
+export const toId = (name: string): string =>
   encodeURIComponent(name).replace(
     /[!'*~]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-export const fromTagId = (id: string): string => {
+export const fromId = (id: string): string => {
   try {
     return decodeURIComponent(id);
   } catch {
@@ -361,7 +361,7 @@ export const parseMangaDetails = (
   }
 
   const groupOf = new Map(tags.map((tag) => [tag.name.toLowerCase(), tag.group]));
-  const toTag = (name: string): Tag => ({ id: toTagId(name), title: name });
+  const toTag = (name: string): Tag => ({ id: toId(name), title: name });
   const tagGroups: TagSection[] = TAG_GROUPS.map(({ id, title: groupTitle }) => ({
     id,
     title: groupTitle,
@@ -426,7 +426,7 @@ export const parseMangaDetails = (
     if (items.length) {
       extras.push({
         type: "relation",
-        id: toTagId(group.key ?? group.label ?? String(extras.length)),
+        id: toId(group.key ?? group.label ?? String(extras.length)),
         title: group.label ?? "Similar Titles",
         items,
       });

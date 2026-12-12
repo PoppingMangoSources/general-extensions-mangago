@@ -24,7 +24,6 @@ import { parseSlices } from "../../src/Toonkotsu/utils";
 
 const settings: Settings = {
   ratings: ["safe", "suggestive"],
-  browse: ["safe", "suggestive"],
   origins: ["ja", "ko", "zh", "en"],
   native: false,
   original: false,

@@ -4,10 +4,13 @@
 import {
   AdvancedSearchForm,
   closureSelector,
+  type Form,
   InputRow,
-  MenuRow,
+  NavigationRow,
   Section,
   SelectRow,
+  SelectSection,
+  ToggleRow,
   TriStateSelectRow,
   type SearchQuery,
   type Tag,
@@ -15,165 +18,361 @@ import {
 
 import {
   ADDED_OPTIONS,
+  CHAPTER_COUNT_OPTIONS,
   CONTENT_RATING_OPTIONS,
   DEMOGRAPHIC_OPTIONS,
+  DETAILED_TAG_KINDS,
   LETTER_OPTIONS,
-  ORDER_OPTIONS,
   SCORE_OPTIONS,
   STATUS_OPTIONS,
   TAG_GROUPS,
   TAG_MODE_OPTIONS,
   TYPE_OPTIONS,
   UPDATED_OPTIONS,
+  WEIGHT_OPTIONS,
   type SearchMetadata,
   type SiteTag,
   type TriState,
 } from "../models";
-import { toTagId } from "../parsers";
-import { getBrowseRatings, getTypes } from "./settings";
+import { fromId, toId } from "../parsers";
+import { DetailedKindForm, getRatings, getTypes } from "./settings";
 
-type Field = Exclude<keyof SearchMetadata, "list" | "tags">;
+const TRI_STATE_FOOTER = "Tap once to include, twice to exclude.";
+
+const first = (value: string[]) => value[0] ?? "";
+
+// Tag rows are built from the site's lists, so each needs its own handler; each replaces only
+// its own tags in the shared selection.
+const tagRow = (
+  form: Form,
+  id: string,
+  title: string,
+  items: Tag[],
+  get: () => TriState,
+  set: (value: TriState) => void,
+) =>
+  TriStateSelectRow(id, {
+    title,
+    layout: "flow",
+    value: Object.fromEntries(
+      Object.entries(get()).filter(([tag]) => items.some((item) => item.id === tag)),
+    ),
+    items,
+    allowExclusion: true,
+    allowEmptySelection: true,
+    onValueChange: closureSelector(form, id, async (selected: TriState) =>
+      set({
+        ...Object.fromEntries(
+          Object.entries(get()).filter(([tag]) => !items.some((item) => item.id === tag)),
+        ),
+        ...selected,
+      }),
+    ),
+  });
 
 export class ToonkotsuSearchForm extends AdvancedSearchForm {
-  private metadata: SearchMetadata;
+  private tags: TriState;
+  private tagMode: string[];
+  private detailed: TriState;
+  private weight: string[];
+  private spoilers: boolean;
+  private ratings: string[];
+  private types: string[];
+  private statuses: string[];
+  private demographics: string[];
+  private chapters: string[];
+  private score: string[];
+  private updated: string[];
+  private added: string[];
+  private letter: string[];
+  private year: string;
+  private publisher: string;
+  private author: string;
+  private readonly sort?: string;
+  private readonly siteTags: SiteTag[];
+  private readonly publishers: string[];
 
-  constructor(
-    query: SearchQuery<SearchMetadata>,
-    private readonly tags: SiteTag[],
-    private readonly publishers: string[],
-  ) {
+  constructor(query: SearchQuery<SearchMetadata>, siteTags: SiteTag[], publishers: string[]) {
     super();
-    // A chip's ranking has no filters, so editing it starts an ordinary search.
-    const { list: _list, ...metadata } = query.metadata ?? {};
-    this.metadata = { ratings: getBrowseRatings(), types: getTypes(), ...metadata };
-  }
-
-  private set(field: Field, value: string | string[]) {
-    this.metadata = { ...this.metadata, [field]: value };
-  }
-
-  private select(
-    field: "ratings" | "types" | "statuses" | "demographics",
-    title: string,
-    items: Tag[],
-  ) {
-    return SelectRow(field, {
-      title,
-      layout: "flow",
-      value: this.metadata[field] ?? [],
-      items,
-      minItemCount: 0,
-      maxItemCount: items.length,
-      onValueChange: closureSelector(this, field, async (value: string[]) =>
-        this.set(field, value),
-      ),
-    });
-  }
-
-  private menu(
-    field: "tagMode" | "score" | "updated" | "added" | "letter" | "order",
-    title: string,
-    items: Tag[],
-  ) {
-    return MenuRow(field, {
-      title,
-      value: this.metadata[field] ?? items[0]?.id,
-      items,
-      onSelect: closureSelector(this, field, async (value: string) => {
-        this.set(field, value);
-        this.reloadForm();
-      }),
-    });
-  }
-
-  private input(
-    field: "author" | "yearFrom" | "yearTo" | "chaptersMin" | "chaptersMax",
-    id: string,
-    title: string,
-  ) {
-    return InputRow(id, {
-      title,
-      value: this.metadata[field] ?? "",
-      onValueChange: closureSelector(this, id, async (value: string) => this.set(field, value)),
-    });
+    const metadata = query.metadata ?? {};
+    const one = (value?: string) => (value ? [value] : []);
+    this.tags = metadata.tags ?? {};
+    this.tagMode = [metadata.tagMode ?? "all"];
+    this.detailed = metadata.detailed ?? {};
+    this.weight = one(metadata.weight);
+    this.spoilers = metadata.spoilers ?? false;
+    this.ratings = metadata.ratings ?? getRatings();
+    this.types = metadata.types ?? getTypes();
+    this.statuses = metadata.statuses ?? [];
+    this.demographics = metadata.demographics ?? [];
+    this.chapters = one(metadata.chapters);
+    this.score = one(metadata.score);
+    this.updated = one(metadata.updated);
+    this.added = one(metadata.added);
+    this.letter = one(metadata.letter);
+    this.year = metadata.year ?? "";
+    this.publisher = metadata.publisher ?? "";
+    this.author = metadata.author ?? "";
+    this.sort = metadata.sort;
+    this.siteTags = siteTags;
+    this.publishers = publishers;
   }
 
   override getSections() {
-    const selected = this.metadata.tags ?? {};
+    const publishers = [...new Set([...this.publishers, this.publisher].filter(Boolean))].map(
+      (name) => ({ id: toId(name), title: name }),
+    );
     return [
-      Section({ id: "tags", header: "Tags" }, [
-        ...TAG_GROUPS.map(({ id, title }) => {
-          const items = this.tags
-            .filter((tag) => tag.group === id)
-            .map(({ name }) => ({ id: toTagId(name), title: name }));
-          const ids = new Set(items.map((item) => item.id));
-          return TriStateSelectRow(id, {
-            title,
-            layout: "list",
-            value: Object.fromEntries(Object.entries(selected).filter(([tag]) => ids.has(tag))),
-            items,
-            allowExclusion: true,
-            allowEmptySelection: true,
-            onValueChange: closureSelector(this, id, async (value: TriState) => {
-              this.metadata = {
-                ...this.metadata,
-                tags: {
-                  ...Object.fromEntries(
-                    Object.entries(this.metadata.tags ?? {}).filter(([tag]) => !ids.has(tag)),
-                  ),
-                  ...value,
-                },
-              };
-            }),
-          });
+      Section("content", [
+        SelectRow("content_ratings", {
+          title: "Content Ratings",
+          layout: "flow",
+          value: this.ratings,
+          items: CONTENT_RATING_OPTIONS,
+          minItemCount: 1,
+          maxItemCount: CONTENT_RATING_OPTIONS.length,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleRatingsChange"),
         }),
-        this.menu("tagMode", "Tag Mode", TAG_MODE_OPTIONS),
+        SelectRow("types", {
+          title: "Types",
+          layout: "flow",
+          value: this.types,
+          items: TYPE_OPTIONS,
+          minItemCount: 1,
+          maxItemCount: TYPE_OPTIONS.length,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleTypesChange"),
+        }),
+        SelectRow("statuses", {
+          title: "Status",
+          layout: "flow",
+          value: this.statuses,
+          items: STATUS_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: STATUS_OPTIONS.length,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleStatusesChange"),
+        }),
+        SelectRow("demographics", {
+          title: "Demographics",
+          layout: "flow",
+          value: this.demographics,
+          items: DEMOGRAPHIC_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: DEMOGRAPHIC_OPTIONS.length,
+          onValueChange: Application.Selector(
+            this as ToonkotsuSearchForm,
+            "handleDemographicsChange",
+          ),
+        }),
       ]),
       Section(
+        { id: "tags", footer: TRI_STATE_FOOTER },
+        TAG_GROUPS.map(({ id, title }) =>
+          tagRow(
+            this,
+            id,
+            title,
+            this.siteTags
+              .filter((tag) => tag.group === id)
+              .map(({ name }) => ({ id: toId(name), title: name })),
+            () => this.tags,
+            (value) => (this.tags = value),
+          ),
+        ),
+      ),
+      Section(
         {
-          id: "filters",
-          header: "Filters",
-          footer:
-            "These override the settings' ratings, types and blocked publishers for this search.",
+          id: "detailed",
+          header: "Detailed Tags",
+          footer: `${TRI_STATE_FOOTER} The weight and spoilers apply to included detailed tags.`,
         },
         [
-          this.select("ratings", "Content Rating", CONTENT_RATING_OPTIONS),
-          this.select("types", "Type", TYPE_OPTIONS),
-          this.select("statuses", "Status", STATUS_OPTIONS),
-          this.select("demographics", "Demographic", DEMOGRAPHIC_OPTIONS),
-          SelectRow("publisher", {
-            title: "Publisher",
-            layout: "list",
-            value: this.metadata.publisher ? [this.metadata.publisher] : [],
-            items: this.publishers.map((name) => ({ id: name, title: name })),
+          ...DETAILED_TAG_KINDS.map((kind) => {
+            const form: DetailedKindForm = new DetailedKindForm(kind, (items) =>
+              tagRow(
+                form,
+                `detailed_${kind.id}`,
+                kind.title,
+                items,
+                () => this.detailed,
+                (value) => (this.detailed = value),
+              ),
+            );
+            return NavigationRow(`kind_${kind.id}`, { title: kind.title, form });
+          }),
+          SelectRow("weight", {
+            title: "At Least",
+            layout: "flow",
+            value: this.weight,
+            items: WEIGHT_OPTIONS,
             minItemCount: 0,
             maxItemCount: 1,
-            onValueChange: closureSelector(this, "publisher", async (value: string[]) =>
-              this.set("publisher", value[0] ?? ""),
+            onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleWeightChange"),
+          }),
+          ToggleRow("spoilers", {
+            title: "Include Spoiler Tags",
+            value: this.spoilers,
+            onValueChange: Application.Selector(
+              this as ToonkotsuSearchForm,
+              "handleSpoilersChange",
             ),
           }),
-          this.menu("score", "Score", SCORE_OPTIONS),
-          this.menu("updated", "Updated", UPDATED_OPTIONS),
-          this.menu("added", "Added", ADDED_OPTIONS),
-          this.menu("letter", "Starts With", LETTER_OPTIONS),
         ],
       ),
-      Section({ id: "ranges", header: "Ranges" }, [
-        this.input("yearFrom", "year_from", "Year From"),
-        this.input("yearTo", "year_to", "Year To"),
-        this.input("chaptersMin", "chapters_min", "Chapters From"),
-        this.input("chaptersMax", "chapters_max", "Chapters To"),
+      SelectSection(this, {
+        id: "include_mode",
+        header: "Include Mode",
+        footer: "A title is left out if it has any excluded tag.",
+        layout: "flow",
+        value: this.tagMode,
+        items: TAG_MODE_OPTIONS,
+        minItemCount: 1,
+        maxItemCount: 1,
+      }),
+      Section("filters", [
+        SelectRow("chapters", {
+          title: "Chapters",
+          layout: "flow",
+          value: this.chapters,
+          items: CHAPTER_COUNT_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleChaptersChange"),
+        }),
+        SelectRow("score", {
+          title: "Score",
+          layout: "flow",
+          value: this.score,
+          items: SCORE_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleScoreChange"),
+        }),
+        SelectRow("updated", {
+          title: "Updated",
+          layout: "flow",
+          value: this.updated,
+          items: UPDATED_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleUpdatedChange"),
+        }),
+        SelectRow("added", {
+          title: "Added",
+          layout: "flow",
+          value: this.added,
+          items: ADDED_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleAddedChange"),
+        }),
+        SelectRow("letter", {
+          title: "Starts With",
+          layout: "flow",
+          value: this.letter,
+          items: LETTER_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleLetterChange"),
+        }),
+        InputRow("year", {
+          title: "Year (e.g. 2015 or 2005-2009)",
+          value: this.year,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleYearChange"),
+        }),
+        SelectRow("publisher", {
+          title: "Publisher",
+          layout: "list",
+          value: this.publisher ? [toId(this.publisher)] : [],
+          items: publishers,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handlePublisherChange"),
+        }),
+        // A staff name tapped on a title page fills the row whose id is `author`.
+        InputRow("author", {
+          title: "Author or Artist",
+          value: this.author,
+          onValueChange: Application.Selector(this as ToonkotsuSearchForm, "handleAuthorChange"),
+        }),
       ]),
-      // A staff name tapped on a title page fills the row whose id is `author`.
-      Section({ id: "creator", header: "Creator" }, [
-        this.input("author", "author", "Author or Artist"),
-      ]),
-      // Paperback's sort menu has no direction of its own.
-      Section("order", [this.menu("order", "Order", ORDER_OPTIONS)]),
     ];
   }
 
+  async handleRatingsChange(value: string[]): Promise<void> {
+    this.ratings = value;
+  }
+
+  async handleTypesChange(value: string[]): Promise<void> {
+    this.types = value;
+  }
+
+  async handleStatusesChange(value: string[]): Promise<void> {
+    this.statuses = value;
+  }
+
+  async handleDemographicsChange(value: string[]): Promise<void> {
+    this.demographics = value;
+  }
+
+  async handleWeightChange(value: string[]): Promise<void> {
+    this.weight = value;
+  }
+
+  async handleSpoilersChange(value: boolean): Promise<void> {
+    this.spoilers = value;
+  }
+
+  async handleChaptersChange(value: string[]): Promise<void> {
+    this.chapters = value;
+  }
+
+  async handleScoreChange(value: string[]): Promise<void> {
+    this.score = value;
+  }
+
+  async handleUpdatedChange(value: string[]): Promise<void> {
+    this.updated = value;
+  }
+
+  async handleAddedChange(value: string[]): Promise<void> {
+    this.added = value;
+  }
+
+  async handleLetterChange(value: string[]): Promise<void> {
+    this.letter = value;
+  }
+
+  async handleYearChange(value: string): Promise<void> {
+    this.year = value.replace(/[^\d-]/g, "").slice(0, 9);
+  }
+
+  async handlePublisherChange(value: string[]): Promise<void> {
+    this.publisher = fromId(first(value));
+  }
+
+  async handleAuthorChange(value: string): Promise<void> {
+    this.author = value;
+  }
+
+  // A chip's ranking (`list`) takes no filters, so an edited search leaves it out.
   override getSearchQueryMetadata(): SearchMetadata {
-    return this.metadata;
+    const metadata: SearchMetadata = { ratings: this.ratings, types: this.types };
+    if (Object.keys(this.tags).length) metadata.tags = this.tags;
+    if (first(this.tagMode) === "any") metadata.tagMode = "any";
+    if (Object.keys(this.detailed).length) metadata.detailed = this.detailed;
+    if (this.weight.length) metadata.weight = first(this.weight);
+    if (this.spoilers) metadata.spoilers = true;
+    if (this.statuses.length) metadata.statuses = this.statuses;
+    if (this.demographics.length) metadata.demographics = this.demographics;
+    if (this.chapters.length) metadata.chapters = first(this.chapters);
+    if (this.score.length) metadata.score = first(this.score);
+    if (this.updated.length) metadata.updated = first(this.updated);
+    if (this.added.length) metadata.added = first(this.added);
+    if (this.letter.length) metadata.letter = first(this.letter);
+    if (this.year) metadata.year = this.year;
+    if (this.publisher) metadata.publisher = this.publisher;
+    if (this.author) metadata.author = this.author;
+    if (this.sort) metadata.sort = this.sort;
+    return metadata;
   }
 }

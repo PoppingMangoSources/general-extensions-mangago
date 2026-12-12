@@ -126,6 +126,11 @@ export const fetchPublishers = async (): Promise<string[]> =>
     ),
   ].sort((a, b) => a.localeCompare(b));
 
+export const fetchGroups = async (): Promise<string[]> =>
+  ((await fetchJson<{ groups?: { name: string }[] }>(apiUrl("/api/groups"))).groups ?? [])
+    .map(({ name }) => name)
+    .sort((a, b) => a.localeCompare(b));
+
 // The title page's React payload carries everything the page shows.
 export const fetchTitlePayload = (mangaId: string): Promise<string> =>
   fetchText(apiUrl(`/manga/${mangaId}`, { _rsc: "1" }), { rsc: "1" });

@@ -81,3 +81,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   chapter id mapping and SVG page stitching; device checks still owed are listed.
 - 2026-12-12: Toonkotsu's home rows moved to new setting keys; the previous version's saved order
   reordered them.
+- 2026-12-12: Toonkotsu's forms: site names encoded as ids after alpha.31 crashed on them, the
+  site's browse parameters and reversed sorts recorded, and the forms' id test named.

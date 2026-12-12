@@ -51,6 +51,7 @@ import {
   type SectionId,
   type Settings,
   type SiteTag,
+  type TriState,
 } from "./models";
 import {
   fetchBrowse,
@@ -58,6 +59,7 @@ import {
   fetchCovers,
   fetchLatest,
   fetchList,
+  fetchGroups,
   fetchPublishers,
   fetchTags,
   fetchTitlePayload,
@@ -71,7 +73,7 @@ import {
   blockedGroupKeys,
   creatorSlug,
   fromChapterId,
-  fromTagId,
+  fromId,
   isBlocked,
   OLD_ID_REGEX,
   parseChapters,
@@ -81,7 +83,7 @@ import {
   toChapterUpdateItem,
   toFeaturedItem,
   toSearchResult,
-  toTagId,
+  toId,
 } from "./parsers";
 import type ToonkotsuConfig from "./pbconfig";
 
@@ -103,7 +105,8 @@ const years = (from: number, to: number) =>
 
 const joined = (values: string[]) => values.join(",") || undefined;
 
-const whole = (value?: string) => (value && /^\d+$/.test(value.trim()) ? value.trim() : "");
+const withState = (tags: TriState = {}, state: TriState[string]) =>
+  Object.keys(tags).filter((id) => tags[id] === state);
 
 const chip = (name: string, metadata: SearchMetadata): DiscoverSectionItem => ({
   type: "genresCarouselItem",
@@ -123,6 +126,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
   interceptor = new ToonkotsuInterceptor("main");
   private tagsPromise?: Promise<SiteTag[]>;
   private publishersPromise?: Promise<string[]>;
+  private groupsPromise?: Promise<string[]>;
   // Shared so concurrent lookups of one previous-site id make one request.
   private titleIds: Record<string, Promise<string>> = {};
 
@@ -144,6 +148,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     }
     this.tagsPromise = undefined;
     this.publishersPromise = undefined;
+    this.groupsPromise = undefined;
   }
 
   private getTags() {
@@ -154,6 +159,10 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     return (this.publishersPromise ??= fetchPublishers());
   }
 
+  private getGroups() {
+    return (this.groupsPromise ??= fetchGroups());
+  }
+
   // The previous site's ids still resolve, and the app then keeps the current one.
   private resolveId(mangaId: string): Promise<string> {
     return OLD_ID_REGEX.test(mangaId)
@@ -162,8 +171,12 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
   }
 
   async getSettingsForm(): Promise<Form> {
-    const [tags, publishers] = await Promise.all([this.getTags(), this.getPublishers()]);
-    return new ToonkotsuSettingsForm(tags, publishers);
+    const [tags, publishers, groups] = await Promise.all([
+      this.getTags(),
+      this.getPublishers(),
+      this.getGroups(),
+    ]);
+    return new ToonkotsuSettingsForm(tags, publishers, groups);
   }
 
   // A spotlight's choice is part of its id, so a title fetched later still matches its items.
@@ -277,9 +290,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
   // Chip rows open a search; the rankings are named by `list`, everything else is browse.
   private chipsFor(id: SectionId): Promise<DiscoverSectionItem[]> | undefined {
     const yearChips = (sort: string, from: number, to: number) =>
-      years(from, to).map((year) =>
-        chip(String(year), { sort, yearFrom: String(year), yearTo: String(year) }),
-      );
+      years(from, to).map((year) => chip(String(year), { sort, year: String(year) }));
     const listChip = (name: string, list: ListId) => chip(name, { list });
     switch (id) {
       case SECTIONS.POPULAR:
@@ -316,7 +327,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
         return getGenreSpotlight() === CHIPS
           ? Promise.resolve(
               GENRE_CHOICES.map((genre) =>
-                chip(genre, { tags: { [toTagId(genre)]: "included" }, sort: "follows" }),
+                chip(genre, { tags: { [toId(genre)]: "included" }, sort: "follows" }),
               ),
             )
           : undefined;
@@ -331,9 +342,7 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
           const hidden = getSettings().tags;
           return tags
             .filter(({ group, name }) => group === "genre" && !hidden.has(name.toLowerCase()))
-            .map(({ name }) =>
-              chip(name, { tags: { [toTagId(name)]: "included" }, sort: "follows" }),
-            );
+            .map(({ name }) => chip(name, { tags: { [toId(name)]: "included" }, sort: "follows" }));
         });
       default:
         return undefined;
@@ -383,24 +392,29 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     params: Params,
     page: number,
     settings: Settings,
-    { tags = [], without = [] }: { tags?: string[]; without?: string[] },
+    {
+      tags = [],
+      without = [],
+      btags = [],
+      bwithout = [],
+    }: { tags?: string[]; without?: string[]; btags?: string[]; bwithout?: string[] },
   ): Promise<Listing> {
     const asked = new Set(tags.map((tag) => tag.toLowerCase()));
     const blocked = [...settings.tags].filter((tag) => !asked.has(tag));
     const data = await fetchBrowse({
-      rating: joined(settings.browse),
+      rating: joined(settings.ratings),
       origin: settings.origins.length < TYPE_OPTIONS.length ? joined(settings.origins) : undefined,
       ...params,
       tags: joined(tags),
       without: joined([...blocked, ...without]),
-      bwithout: joined(settings.detailed),
+      btags: joined(btags),
+      bwithout: joined([...settings.detailed.filter((id) => !btags.includes(id)), ...bwithout]),
       page: page > 1 ? page - 1 : undefined,
     });
     return {
       cards: data.items ?? [],
       hasNext: pagedList(data, page),
-      // The site has already left out the ratings it was not asked for.
-      shown: { ...settings, ratings: settings.browse, tags: new Set(blocked) },
+      shown: { ...settings, tags: new Set(blocked) },
     };
   }
 
@@ -451,24 +465,20 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     }
 
     // The search's own ratings, types and publisher override the settings for it.
-    const states = Object.entries(meta.tags ?? {});
-    const named = (state: string) =>
-      states.filter(([, value]) => value === state).map(([id]) => fromTagId(id));
     const types = meta.types?.length ? meta.types : undefined;
     const shown: Settings = {
       ...settings,
-      browse: meta.ratings?.length ? meta.ratings : settings.browse,
+      ratings: meta.ratings?.length ? meta.ratings : settings.ratings,
       origins: types
         ? TYPE_OPTIONS.filter(({ id }) => types.includes(id)).map(({ origin }) => origin)
         : settings.origins,
       publishers: new Set([...settings.publishers].filter((name) => name !== meta.publisher)),
     };
     // Best Match ranks by typed words, so without them a chip's order or the site's stands.
-    const chosen = sortingOption?.id === "relevance" ? undefined : sortingOption?.id;
-    const sort = chosen ?? meta.sort ?? (title ? "relevance" : undefined);
-    const option = (value?: string) => (value && value !== "any" ? value : undefined);
-    const chaptersMin = whole(meta.chaptersMin);
-    const chaptersMax = whole(meta.chaptersMax);
+    const picked = sortingOption?.id === "relevance" ? undefined : sortingOption?.id;
+    const [sort, direction] = (picked ?? meta.sort ?? (title ? "relevance" : "")).split("-");
+    const [, from, to] = /^(\d{4})(?:-(\d{4}))?$/.exec(meta.year ?? "") ?? [];
+    const btags = withState(meta.detailed, "included");
     const {
       cards,
       hasNext,
@@ -476,24 +486,32 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     } = await this.browse(
       {
         q: title || undefined,
-        mode: meta.tagMode === "any" ? "any" : undefined,
+        mode: meta.tagMode,
+        bweight: btags.length ? meta.weight : undefined,
+        bspoil: btags.length && meta.spoilers ? 1 : undefined,
         status: joined(meta.statuses ?? []),
         demographic: joined(meta.demographics ?? []),
-        publisher: meta.publisher || undefined,
-        score: option(meta.score),
-        updated: option(meta.updated),
-        added: option(meta.added),
-        letter: option(meta.letter),
+        publisher: meta.publisher,
+        score: meta.score,
+        updated: meta.updated,
+        added: meta.added,
+        letter: meta.letter,
         by: creatorSlug(meta.author) || undefined,
-        from: whole(meta.yearFrom) || undefined,
-        to: whole(meta.yearTo) || undefined,
-        ch: chaptersMin || chaptersMax ? `${chaptersMin}-${chaptersMax}` : undefined,
-        sort,
-        dir: meta.order === "reversed" ? "asc" : undefined,
+        year: to ? undefined : from,
+        from: to ? from : undefined,
+        to,
+        ch: meta.chapters,
+        sort: sort || undefined,
+        dir: direction === "reversed" ? "asc" : undefined,
       },
       page,
       shown,
-      { tags: named("included"), without: named("excluded") },
+      {
+        tags: withState(meta.tags, "included").map(fromId),
+        without: withState(meta.tags, "excluded").map(fromId),
+        btags,
+        bwithout: withState(meta.detailed, "excluded"),
+      },
     );
     return {
       items: cards
