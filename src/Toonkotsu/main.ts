@@ -65,6 +65,7 @@ import {
   fetchPublishers,
   fetchTags,
   fetchTitlePayload,
+  needsDirectPages,
   pageUrl,
   resolveTitleId,
   ToonkotsuInterceptor,
@@ -550,15 +551,22 @@ class ToonkotsuExtension implements ExtensionImpl<typeof ToonkotsuConfig> {
     if (!contentId || contentId === id) {
       throw new Error("This chapter is from Toonkotsu's previous site. Refresh the chapter list.");
     }
-    const { chapters = [] } = await fetchChapters(contentId);
+    const [{ chapters = [] }, direct] = await Promise.all([
+      fetchChapters(contentId),
+      needsDirectPages(id),
+    ]);
     const count =
       chapters.find((entry) => entry.id === id)?.pages ??
-      (await countPages(id, chapters.find((entry) => entry.also?.includes(id))?.pages ?? 1));
+      (await countPages(
+        id,
+        chapters.find((entry) => entry.also?.includes(id))?.pages ?? 1,
+        direct,
+      ));
     if (!count) throw new Error("This upload is no longer on Toonkotsu.");
     return {
       id: chapter.chapterId,
       mangaId: chapter.sourceManga.mangaId,
-      pages: Array.from({ length: count }, (_, index) => pageUrl(id, index)),
+      pages: Array.from({ length: count }, (_, index) => pageUrl(id, index, direct)),
     };
   }
 }

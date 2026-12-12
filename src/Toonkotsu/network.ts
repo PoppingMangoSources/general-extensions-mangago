@@ -168,18 +168,36 @@ export const resolveTitleId = async (oldId: string): Promise<string> => {
   return id;
 };
 
-export const pageUrl = (chapterId: string, index: number) =>
-  `${IMAGE_URL}/api/page/${chapterId}/data/${index}`;
+export const pageUrl = (chapterId: string, index: number, direct = false) =>
+  `${IMAGE_URL}/api/page/${chapterId}/data/${index}${direct ? "?r=1" : ""}`;
+
+// Some networks cannot resolve the redirect's CDN host. The site retries with ?r=1.
+export const needsDirectPages = async (chapterId: string): Promise<boolean> => {
+  try {
+    const [response] = await Application.scheduleRequest({
+      url: pageUrl(chapterId, 0),
+      method: "HEAD",
+    });
+    return response.status >= 400 && !response.url.startsWith(IMAGE_URL);
+  } catch (error) {
+    if (error instanceof CloudflareError) throw error;
+    return true;
+  }
+};
 
 const MOST_PAGES = 2000;
 
 // The image host answers 404 past an upload's last page. A hidden upload usually has as many
 // pages as its chapter's listed one, so the first round asks around that; one with no first
 // page is no longer stored. Each later round asks several pages at once.
-export const countPages = async (chapterId: string, guess: number): Promise<number> => {
+export const countPages = async (
+  chapterId: string,
+  guess: number,
+  direct = false,
+): Promise<number> => {
   const exists = async (index: number) => {
     const [response] = await Application.scheduleRequest({
-      url: pageUrl(chapterId, index),
+      url: pageUrl(chapterId, index, direct),
       method: "HEAD",
     });
     return !(response.status === 404 && response.url.startsWith(IMAGE_URL));

@@ -98,6 +98,12 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 - `stitchSlices` uses the app's `Image` and `HTMLCanvasElement` as merged Mangago does: only the
   five-argument `drawImage` at the origin is relied on, and pixel buffers are bottom row first.
   Unverified on a device.
+- A VPN user reported that Paperback could not resolve the signed CDN hostname for any page
+  while the website still worked. The site reader adds `?r={attempt}` when retrying a page.
+  Since Paperback handles downloads after the source returns the URLs, alpha.38 checks the
+  first page with `HEAD` alongside the chapter list request. If the request fails or the CDN
+  returns an error, both page URLs and hidden-upload counts use `?r=1`. Cloudflare challenges
+  still go to Paperback. The redirect and retry need verification on the affected network.
 
 ## Forms
 
