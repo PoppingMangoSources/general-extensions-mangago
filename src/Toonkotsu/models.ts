@@ -284,6 +284,12 @@ export const BROWSE_RATING_LADDER: Record<string, string[]> = {
   pornographic: ["safe", "suggestive", "erotica", "pornographic"],
 };
 
+export const SETTINGS_RATING_OPTIONS: Tag[] = [
+  { id: "safe", title: "Safe" },
+  { id: "suggestive", title: "Suggestive" },
+  { id: "adult", title: "Adult (Erotica & Pornographic)" },
+];
+
 export const CONTENT_RATING_OPTIONS: Tag[] = [
   { id: "safe", title: "Safe" },
   { id: "suggestive", title: "Suggestive" },

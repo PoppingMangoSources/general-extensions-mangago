@@ -164,6 +164,39 @@ void test("the platform spotlight shows chips until one is chosen, the genre one
   state.toonkotsu_genre_spotlight = savedGenre;
 });
 
+void test("settings group both adult ratings while search keeps the site ratings", async () => {
+  const form = new ToonkotsuSettingsForm(tags, publishers, []);
+  const picker = () => {
+    const sections = form.getSections() as {
+      items: {
+        id: string;
+        form?: {
+          params: { items: { title: string }[]; value: string[]; maxItemCount: number };
+        };
+      }[];
+    }[];
+    const row = sections.flatMap(({ items }) => items).find(({ id }) => id === "content_ratings");
+    assert.ok(row?.form);
+    return row.form.params;
+  };
+  assert.deepEqual(
+    picker().items.map(({ title }) => title),
+    ["Safe", "Suggestive", "Adult (Erotica & Pornographic)"],
+  );
+  assert.equal(picker().maxItemCount, 3);
+  assert.deepEqual(picker().value, ["safe", "suggestive"]);
+  state.toonkotsu_shown_ratings = ["safe", "erotica"];
+  assert.deepEqual(picker().value, ["safe", "adult"]);
+  assert.deepEqual(getBrowseRatings(), ["safe", "erotica"]);
+  await form.handleContentRatingsChange(["adult"]);
+  assert.deepEqual(picker().value, ["adult"]);
+  const search = new ToonkotsuSearchForm({ title: "" }, tags, publishers);
+  assert.deepEqual(search.getSearchQueryMetadata().ratings, ["erotica", "pornographic"]);
+  await form.handleContentRatingsChange(["safe"]);
+  assert.deepEqual(getRatings(), ["safe"]);
+  delete state.toonkotsu_shown_ratings;
+});
+
 void test("search and browsed rows follow Content Ratings until Adult Titles says otherwise", () => {
   state.toonkotsu_shown_ratings = ["safe", "erotica"];
   assert.deepEqual(getBrowseRatings(), ["safe", "erotica"]);

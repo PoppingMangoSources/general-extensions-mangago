@@ -2,7 +2,7 @@
 title: Toonkotsu
 type: subsystem
 created: 2026-11-02
-updated: 2026-12-12
+updated: 2026-12-13
 sources:
   - code: src/Toonkotsu/
   - code: test/unit/Toonkotsu.test.ts
@@ -132,9 +132,9 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 - An empty list (a tag group the site does not answer) must still give `maxItemCount` 1: the SDK
   throws on 0 when the list is opened.
-- Content Ratings are the site's four, saved under `toonkotsu_shown_ratings` since alpha.33 so
-  every reader starts again from Safe and Suggestive; `toonkotsu_content_ratings` is no longer
-  read.
+- Settings group Erotica and Pornographic under Adult (alpha.39). Advanced Search keeps all
+  four site ratings. Existing selections in `toonkotsu_shown_ratings` retain their exact values
+  until edited. Selecting Adult saves both ratings. Safe and Suggestive remain the defaults.
 - Blocked scanlation groups pick from `/api/groups` (`{ groups: [{ name }] }`); a saved name the
   site no longer lists stays in the list so it can be cleared.
 

@@ -29,6 +29,7 @@ import {
   ROTATE,
   SECTION_DEFINITIONS,
   SECTION_IDS,
+  SETTINGS_RATING_OPTIONS,
   STATE_KEYS,
   TAG_GROUPS,
   TITLE_LANGUAGE_OPTIONS,
@@ -319,6 +320,7 @@ export class ToonkotsuSettingsForm extends Form {
   override getSections() {
     const publishers = nameItems(this.publishers, getHiddenPublishers());
     const groups = nameItems(this.groups, getHiddenGroups());
+    const ratings = getRatings();
     return [
       Section(
         {
@@ -330,10 +332,14 @@ export class ToonkotsuSettingsForm extends Form {
           SelectRow("content_ratings", {
             title: "Content Ratings",
             layout: "flow",
-            value: getRatings(),
-            items: CONTENT_RATING_OPTIONS,
+            value: [
+              ...new Set(
+                ratings.map((id) => (id === "erotica" || id === "pornographic" ? "adult" : id)),
+              ),
+            ],
+            items: SETTINGS_RATING_OPTIONS,
             minItemCount: 1,
-            maxItemCount: CONTENT_RATING_OPTIONS.length,
+            maxItemCount: SETTINGS_RATING_OPTIONS.length,
             onValueChange: Application.Selector(
               this as ToonkotsuSettingsForm,
               "handleContentRatingsChange",
@@ -492,7 +498,10 @@ export class ToonkotsuSettingsForm extends Form {
   }
 
   async handleContentRatingsChange(value: string[]): Promise<void> {
-    save(STATE_KEYS.CONTENT_RATINGS, value);
+    save(
+      STATE_KEYS.CONTENT_RATINGS,
+      value.flatMap((id) => (id === "adult" ? ["erotica", "pornographic"] : [id])),
+    );
   }
 
   async handleTypesChange(value: string[]): Promise<void> {

@@ -97,3 +97,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-12: Toonkotsu (alpha.36) swaps the genre and platform spotlights in the default home order and explains Show Sections.
 - 2026-12-12: Toonkotsu (alpha.37) adds the Adult Titles setting for search and browsed rows and the Hidden Uploads toggle.
 - 2026-12-12: Toonkotsu (alpha.38) asks the image host for pages directly with `?r=1` when its CDN cannot be reached, as the site's reader retries.
+- 2026-12-13: Toonkotsu (alpha.39) combines Erotica and Pornographic under Adult in Settings and keeps them separate in Advanced Search.
