@@ -48,6 +48,7 @@ import {
   parseChapters,
   parseGenres,
   parseMangaDetails,
+  parseSlides,
 } from "./parsers";
 import type VyMangaConfig from "./pbconfig";
 
@@ -110,7 +111,7 @@ class VyMangaExtension implements ExtensionImpl<typeof VyMangaConfig> {
 
   async getDiscoverSections(): Promise<DiscoverSection[]> {
     return [
-      { id: SECTIONS.POPULAR, title: "Popular", type: DiscoverSectionType.featured },
+      { id: SECTIONS.POPULAR, title: "Popular Manga", type: DiscoverSectionType.featured },
       {
         id: SECTIONS.LATEST_UPDATES,
         title: "Latest Updates",
@@ -165,7 +166,7 @@ class VyMangaExtension implements ExtensionImpl<typeof VyMangaConfig> {
       title: card.title,
       imageUrl: card.imageUrl,
       subtitle: card.subtitle,
-      contentRating: this.contentRating,
+      contentRating: card.adult ? ContentRating.ADULT : this.contentRating,
     }));
 
     const nextPage = $(NEXT_PAGE_SELECTOR).length > 0;
@@ -200,7 +201,7 @@ class VyMangaExtension implements ExtensionImpl<typeof VyMangaConfig> {
       title: card.title,
       imageUrl: card.imageUrl,
       subtitle: card.subtitle,
-      contentRating: this.contentRating,
+      contentRating: card.adult ? ContentRating.ADULT : this.contentRating,
     }));
 
     const nextPage = $(NEXT_PAGE_SELECTOR).length > 0;
@@ -347,18 +348,8 @@ class VyMangaExtension implements ExtensionImpl<typeof VyMangaConfig> {
   }
 
   private async loadFeaturedItems(): Promise<DiscoverSectionItem[]> {
-    const rating = this.contentRating;
-    const $ = await fetchCheerio({ url: this.browseUrl("viewed", 1), method: "GET" });
-    const cards = parseCards($, this.baseUrl);
-
-    // "Most viewed" listing only; cards carry no author or synopsis.
-    return cards.map((card): DiscoverSectionItem => ({
-      type: "featuredCarouselItem",
-      mangaId: card.mangaId,
-      title: card.title,
-      imageUrl: card.imageUrl,
-      contentRating: rating,
-    }));
+    const $ = await fetchCheerio({ url: this.baseUrl, method: "GET" });
+    return parseSlides($, this.baseUrl, this.contentRating);
   }
 
   private getGenres(): Promise<OptionItem[]> {

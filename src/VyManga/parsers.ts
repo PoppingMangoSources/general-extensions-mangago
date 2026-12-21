@@ -4,6 +4,7 @@
 import {
   ContentRating,
   type Chapter,
+  type FeaturedCarouselItem,
   type SourceManga,
   type Tag,
   type TagSection,
@@ -11,28 +12,24 @@ import {
 import { type Cheerio, type CheerioAPI } from "cheerio";
 import { type AnyNode } from "domhandler";
 
+import { formatCount, formatListingSubtitle } from "../utils/listings";
 import {
   ADULT_GENRE_NAMES,
-  ARTIST_SELECTOR,
-  AUTHOR_SELECTOR,
-  CARD_IMAGE_SELECTOR,
-  CARD_LATEST_SELECTOR,
-  CARD_LINK_SELECTOR,
-  CARD_TITLE_SELECTOR,
-  CHAPTER_DATE_SELECTOR,
-  CHAPTER_FALLBACK_SELECTOR,
+  CARD_SELECTOR,
   CHAPTER_SELECTOR,
   DESC_SELECTOR,
+  DETAILS_SELECTOR,
   GENRES_KEY,
   GENRE_OPTION_SELECTOR,
-  GENRE_SELECTOR,
   PAGE_SELECTOR,
+  SLIDE_SELECTOR,
   STATUS_SELECTOR,
   THUMB_SELECTOR,
-  TITLE_SELECTOR,
   type MangaCard,
   type OptionItem,
 } from "./models";
+
+type InfoItem = NonNullable<FeaturedCarouselItem["infoItems"]>[number];
 
 export const getStoredGenres = (): OptionItem[] => {
   const raw = Application.getState(GENRES_KEY) as string | undefined;
@@ -79,12 +76,12 @@ const safeDecode = (id: string): string => {
   }
 };
 
+// A slug is the whole path segment: `sign+`, `cant-hold++` and `define-the-relationship_-l` are
+// series of their own, and the last is not `define-the-relationship`. Paperback rejects an id
+// with characters outside its set.
 export const extractMangaId = (href: string): string | undefined => {
-  const match = href.match(/\/manga\/([a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])(?:\/|\?|#|$)/);
-  if (match?.[1]) return match[1];
-  const simple = href.match(/\/manga\/([a-zA-Z0-9-]+)/);
-  if (simple?.[1] && simple[1].replace(/-/g, "").length >= 1) return simple[1];
-  return undefined;
+  const slug = /\/manga\/([^/?#]+)/.exec(href)?.[1];
+  return slug && /^[a-zA-Z0-9._\-@()[\]%+=&:]+$/.test(slug) ? slug : undefined;
 };
 
 const absoluteUrl = (base: string, src: string): string => {
@@ -107,40 +104,27 @@ const imgAttr = (base: string, img: Cheerio<AnyNode>): string => {
 };
 
 const parseCard = ($: CheerioAPI, base: string, element: AnyNode): MangaCard | undefined => {
-  const unit = $(element);
-  const link = unit.find(CARD_LINK_SELECTOR).first();
-  const href = (link.attr("href") || "").trim();
-  if (!href) return undefined;
-
-  const mangaId = extractMangaId(href);
-  if (!mangaId) return undefined;
-
-  const title = Application.decodeHTMLEntities(
-    (unit.find(CARD_TITLE_SELECTOR).first().text() || link.attr("title") || "").trim(),
-  );
-  if (!title) return undefined;
-
-  const img = unit.find(CARD_IMAGE_SELECTOR).first();
-  let imageUrl = imgAttr(base, img);
-  if (!imageUrl) {
-    const bg = unit.find(".comic-image").first().attr("data-background-image") || "";
-    imageUrl = absoluteUrl(base, bg);
-  }
-
-  const latest = unit.find(CARD_LATEST_SELECTOR).first().text().trim();
-
+  const link = $(element);
+  const mangaId = extractMangaId(link.attr("href") ?? "");
+  const title = Application.decodeHTMLEntities(link.find("h3").first().text().trim());
+  const img = link.find("img").first();
+  const imageUrl = imgAttr(base, img);
+  if (!mangaId || !title || !imageUrl) return undefined;
+  // The line under the title reads "Ch. 253".
+  const latest = /(\d+(?:\.\d+)?)/.exec(link.find("p").first().text())?.[1];
   return {
     mangaId,
     title,
     imageUrl,
-    subtitle: latest || undefined,
+    subtitle: formatListingSubtitle({ chapter: latest }),
+    adult: img.hasClass("cover-adult"),
   };
 };
 
 export const parseCards = ($: CheerioAPI, base: string): MangaCard[] => {
   const cards: MangaCard[] = [];
   const seen = new Set<string>();
-  for (const element of $(".comic-item").toArray()) {
+  for (const element of $(CARD_SELECTOR).toArray()) {
     const card = parseCard($, base, element);
     if (card && !seen.has(card.mangaId)) {
       seen.add(card.mangaId);
@@ -154,11 +138,9 @@ export const parseGenres = ($: CheerioAPI): OptionItem[] => {
   const genres: OptionItem[] = [];
   const seen = new Set<string>();
   for (const element of $(GENRE_OPTION_SELECTOR).toArray()) {
-    const checkbox = $(element);
-    const id = checkbox.attr("data-value")?.trim();
-    const name = Application.decodeHTMLEntities(
-      checkbox.parent().find("label").first().text().replace(/\s+/g, " ").trim(),
-    );
+    const chip = $(element);
+    const id = chip.attr("data-value")?.trim();
+    const name = Application.decodeHTMLEntities(chip.text().replace(/\s+/g, " ").trim());
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
     genres.push({ id, value: name });
@@ -167,14 +149,11 @@ export const parseGenres = ($: CheerioAPI): OptionItem[] => {
   return genres;
 };
 
-const collectText = ($: CheerioAPI, selector: string): string[] => {
-  const out: string[] = [];
-  $(selector).each((_, el) => {
-    const t = $(el).text().trim();
-    if (t && t !== "-" && t.toLowerCase() !== "n/a" && t.toLowerCase() !== "updating") out.push(t);
-  });
-  return out;
-};
+// The site prints "--" where a series has no credits, and repeats a name for each role.
+const credits = (names: string[]): string | undefined =>
+  [...new Set(names.filter((name) => name && name !== "--"))].join(", ") || undefined;
+
+const isAdultGenre = (name: string) => ADULT_GENRE_NAMES.has(name.trim().toLowerCase());
 
 export const parseMangaDetails = (
   $: CheerioAPI,
@@ -183,38 +162,48 @@ export const parseMangaDetails = (
   shareUrl: string,
   defaultRating: ContentRating,
 ): SourceManga => {
+  const info = $(DETAILS_SELECTOR).first();
   const primaryTitle = Application.decodeHTMLEntities(
-    $(TITLE_SELECTOR).first().text().trim() || safeDecode(mangaId),
+    info.find("h1").first().text().trim() || safeDecode(mangaId),
   );
-  const thumbnailUrl = imgAttr(base, $(THUMB_SELECTOR).first());
+  const thumbnailUrl = imgAttr(base, info.find(THUMB_SELECTOR).first());
+  const synopsis = Application.decodeHTMLEntities($(DESC_SELECTOR).first().text().trim());
 
-  let synopsis = "";
-  $(DESC_SELECTOR).each((_, el) => {
-    const t = $(el).text().trim();
-    if (t) synopsis += (synopsis ? "\n" : "") + t;
+  // Authors, Artists and Genres are a definition list of links.
+  const rows = new Map<string, Cheerio<AnyNode>>();
+  info.find("dt").each((_, dt) => {
+    rows.set($(dt).text().trim(), $(dt).next("dd").find("a"));
   });
-  synopsis = Application.decodeHTMLEntities(synopsis);
-
-  const author = collectText($, AUTHOR_SELECTOR).join(", ") || undefined;
-  const artist = collectText($, ARTIST_SELECTOR).join(", ") || undefined;
+  const names = (label: string) =>
+    (rows.get(label)?.toArray() ?? []).map((link) =>
+      Application.decodeHTMLEntities($(link).text().trim()),
+    );
 
   const genreTags: Tag[] = [];
   const seenGenre = new Set<string>();
-  $(GENRE_SELECTOR).each((_, el) => {
-    const anchor = $(el);
+  for (const link of rows.get("Genres")?.toArray() ?? []) {
+    const anchor = $(link);
     const title = Application.decodeHTMLEntities(anchor.text().trim());
-    if (!title) return;
+    if (!title) continue;
     const id = genreIdFromAnchor(anchor.attr("href") || "", title);
-    if (seenGenre.has(id)) return;
+    if (seenGenre.has(id)) continue;
     seenGenre.add(id);
     genreTags.push({ id, title });
-  });
+  }
   const tagGroups: TagSection[] =
     genreTags.length > 0 ? [{ id: "genres", title: "Genres", tags: genreTags }] : [];
 
-  const isAdult = genreTags.some((tag) => ADULT_GENRE_NAMES.has(tag.title.trim().toLowerCase()));
+  const isAdult = genreTags.some((tag) => isAdultGenre(tag.title));
+  const author = credits(names("Authors"));
+  const artist = credits(names("Artists"));
 
-  const status = parseStatus($(STATUS_SELECTOR).last().text().trim());
+  const status = parseStatus(
+    info
+      .find(STATUS_SELECTOR)
+      .toArray()
+      .map((badge) => $(badge).text().trim())
+      .find((text) => parseStatus(text) !== "Unknown") ?? "",
+  );
 
   return {
     mangaId,
@@ -260,34 +249,28 @@ const parseStatus = (status: string): string => {
 };
 
 export const parseChapters = ($: CheerioAPI, base: string, sourceManga: SourceManga): Chapter[] => {
-  let elements = $(CHAPTER_SELECTOR).toArray();
-  if (elements.length === 0) elements = $(CHAPTER_FALLBACK_SELECTOR).toArray();
-
   const chapters: Chapter[] = [];
   const seen = new Set<string>();
-  for (const element of elements) {
+  for (const element of $(CHAPTER_SELECTOR).toArray()) {
     const el = $(element);
-    const href = (el.attr("href") || el.find("a").first().attr("href") || "").trim();
-    if (!href) continue;
-
-    const chapterId = absoluteUrl(base, href);
+    const chapterId = absoluteUrl(base, el.attr("href") ?? "");
     if (!chapterId || seen.has(chapterId)) continue;
     seen.add(chapterId);
 
-    const title = Application.decodeHTMLEntities(
-      el.find("span").first().text().trim() ||
-        el.find("p:not(.small)").first().text().trim() ||
-        el.text().trim(),
-    );
-    const chapNum = parseChapterNumber(title);
-    const dateText = el.find(CHAPTER_DATE_SELECTOR).first().text().trim();
+    const volumeText = el.find(".v2-ch-vol").first().text().trim();
+    const name = el.find(".v2-ch-name").first().text().trim();
+    // The saved title is the whole label, "Vol.1 Chapter 6", as the site printed it before its
+    // redesign: the reader finds a chapter's current link by it.
+    const title = Application.decodeHTMLEntities([volumeText, name].filter(Boolean).join(" "));
+    if (!title) continue;
+    const dateText = el.find(".v2-ch-date").first().text().trim();
 
     chapters.push({
       chapterId,
       sourceManga,
       title,
-      volume: 0,
-      chapNum,
+      volume: Number(/(\d+(?:\.\d+)?)/.exec(volumeText)?.[1] ?? 0),
+      chapNum: parseChapterNumber(name),
       publishDate: dateText ? parseDate(dateText) : undefined,
       langCode: "en",
     });
@@ -302,6 +285,60 @@ export const parseChapters = ($: CheerioAPI, base: string, sourceManga: SourceMa
 const parseChapterNumber = (name: string): number => {
   const m = name.match(/chapter[.\s-]*(\d+(?:\.\d+)?)/i) ?? name.match(/(\d+(?:\.\d+)?)/);
   return m ? parseFloat(m[1]) : 0;
+};
+
+// The home page's hero slides: Popular Manga, with authors, a summary, the rating and views.
+export const parseSlides = (
+  $: CheerioAPI,
+  base: string,
+  defaultRating: ContentRating,
+): FeaturedCarouselItem[] => {
+  const items: FeaturedCarouselItem[] = [];
+  const seen = new Set<string>();
+  for (const element of $(SLIDE_SELECTOR).toArray()) {
+    const slide = $(element);
+    const mangaId = extractMangaId(slide.find("a").first().attr("href") ?? "");
+    const title = Application.decodeHTMLEntities(slide.find("p > a").first().text().trim());
+    const imageUrl = imgAttr(base, slide.find("img").first());
+    if (!mangaId || !title || !imageUrl || seen.has(mangaId)) continue;
+    seen.add(mangaId);
+
+    let authors: string | undefined;
+    const infoItems: InfoItem[] = [];
+    for (const stat of slide.find("li").toArray()) {
+      const item = $(stat);
+      const text = item.text().replace(/\s+/g, " ").trim();
+      if (item.find(".fa-star").length) {
+        // "8.57/10 (7,035)"; a title nobody has voted on reads 0.
+        const [, score, votes] = /([\d.]+)\s*\/\s*10\s*\(([\d,]+)\)/.exec(text) ?? [];
+        if (score && votes !== "0") infoItems.push({ symbol: "star.fill", text: score });
+      } else if (item.find(".fa-eye").length) {
+        const views = formatCount(text);
+        if (views) infoItems.push({ symbol: "eye.fill", text: views });
+      } else if (item.find(".fa-user-edit").length) {
+        authors = credits(text.split(",").map((name) => name.trim()));
+      }
+    }
+    const genres = slide
+      .find("ul + div > span")
+      .toArray()
+      .map((tag) => $(tag).text().trim());
+
+    items.push({
+      type: "featuredCarouselItem",
+      mangaId,
+      title,
+      imageUrl,
+      supertitle: authors,
+      summary:
+        Application.decodeHTMLEntities(slide.find(".v2-desc").first().text().trim()) || undefined,
+      infoItems: infoItems.length
+        ? (infoItems.slice(0, 2) as FeaturedCarouselItem["infoItems"])
+        : undefined,
+      contentRating: genres.some(isAdultGenre) ? ContentRating.ADULT : defaultRating,
+    });
+  }
+  return items;
 };
 
 export const parseChapterPages = ($: CheerioAPI, base: string): string[] => {

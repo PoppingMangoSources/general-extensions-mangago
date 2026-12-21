@@ -5,7 +5,8 @@ import { type JSONObject, type Tag } from "@paperback/types";
 
 export const DEFAULT_DOMAIN = "https://mangavyvy.net";
 export const SEARCH_PATH = "search";
-export const GENRES_KEY = "vymanga_search_genres_v2";
+// v3: the site's redesign names each genre chip by its own text.
+export const GENRES_KEY = "vymanga_search_genres_v3";
 
 export const SECTIONS = {
   POPULAR: "popular",
@@ -21,25 +22,17 @@ export const BROWSE_SORT: Record<string, string> = {
   [SECTIONS.NEWEST]: "created_at",
 };
 
-export const CARD_LINK_SELECTOR = "a";
-export const CARD_TITLE_SELECTOR = ".comic-title";
-export const CARD_IMAGE_SELECTOR = ".comic-image img, img.image, img.lozad";
-export const CARD_LATEST_SELECTOR = ".comic-image > span, .comic-image span";
+export const CARD_SELECTOR = ".comic-card > a";
+export const SLIDE_SELECTOR = "article.hero-slide";
 export const NEXT_PAGE_SELECTOR = "[rel=next]";
 
-export const TITLE_SELECTOR = "h1";
-export const THUMB_SELECTOR = ".img-manga img, .content-thumb img";
-export const DESC_SELECTOR = ".summary > .content, div.summary p.content";
-export const AUTHOR_SELECTOR = ".pre-title:contains(Author) ~ a";
-export const ARTIST_SELECTOR = ".pre-title:contains(Artist) ~ a";
-export const GENRE_SELECTOR = ".pre-title:contains(Genres) ~ a, div.col-md-7 p a[href*=genre]";
-export const STATUS_SELECTOR =
-  ".pre-title:contains(Status) ~ span:not(.space), div.col-md-7 p:contains(Status) span";
+export const DETAILS_SELECTOR = ".div-manga";
+export const THUMB_SELECTOR = "img.manga-cover-main";
+export const DESC_SELECTOR = ".summary > .content";
+export const STATUS_SELECTOR = ".v2-hero-head span span";
 
 export const CHAPTER_SELECTOR = "a.list-chapter";
-export const CHAPTER_FALLBACK_SELECTOR = 'a[id^="chapter-"]';
-export const CHAPTER_DATE_SELECTOR = "p.small";
-export const PAGE_SELECTOR = "div.carousel-item[data-page] img, img.lozad, img.d-block";
+export const PAGE_SELECTOR = ".carousel-item > img";
 
 export const GENRE_OPTION_SELECTOR = ".checkbox-genre[data-value]";
 
@@ -66,6 +59,7 @@ export type MangaCard = {
   title: string;
   imageUrl: string;
   subtitle?: string;
+  adult: boolean;
 };
 
 export const STATUS_OPTIONS: Tag[] = [

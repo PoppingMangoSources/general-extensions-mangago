@@ -2,13 +2,40 @@
 title: VyManga
 type: subsystem
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-21
 sources:
   - code: src/VyManga/
   - code: test/unit/VyManga.test.ts
   - ext: https://mangavyvy.net
 verified_at: pending
 ---
+
+## Site redesign (2026-12-21)
+
+The site moved every page to a new layout, and the source returned no listings until alpha.25.
+Checked against live pages on 2026-12-21:
+
+- Cards are `.comic-card > a` with an `h3` title, an `img` (lazy ones keep the cover in
+  `data-src` over a blank `src`) and a `p` under the title reading `Ch. 253`, or
+  `No chapters yet`, which gets no subtitle. `img.cover-adult` marks an adult card.
+- Popular Manga is the home page's `article.hero-slide` carousel (16 slides), not a sorted
+  search: each slide lists `fa-star` `8.57/10 (7,035)`, `fa-eye` `12,988,656`, the status and
+  `fa-user-edit` authors, then genre chips and `.v2-desc`. The featured item shows the authors
+  as its supertitle, the description as its summary, and the rating and compact views as info
+  items. A rating with `(0)` votes is left out, and the site's `--` is not an author.
+- Series details are in `.div-manga`: `img.manga-cover-main`, `h1`, a `dt`/`dd` list for Authors,
+  Artists and Genres, and the status badge among `.v2-hero-head span span`.
+- A chapter row has `.v2-ch-vol` (only when the site knows the volume), `.v2-ch-name` and
+  `.v2-ch-date`. The chapter title stays the whole label, `Vol.1 Chapter 6`, because the reader
+  finds a chapter's current link by its saved title, and that is what the old layout printed.
+  Before alpha.25 a volume row's title read only `Vol.1`.
+- Genre chips are `.checkbox-genre[data-value]` with the name as their own text; the cached list
+  moved to a new state key so a list cached from the old page is not reused.
+- ⚠️ Slugs hold `_` and `+`: `define-the-relationship_-l` and `define-the-relationship` are two
+  different series (covers 70336 and 56313), and `sign+` is a series. The old id pattern cut the
+  first to the second and dropped the others. Ids are now the whole path segment.
+- Reader pages are `.carousel-item > img[data-src]`; the page holds other images outside the
+  carousel (96 carousel images of 116 on the sampled chapter).
 
 ## Expiring chapter links
 
