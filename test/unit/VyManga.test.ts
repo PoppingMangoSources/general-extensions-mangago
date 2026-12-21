@@ -177,7 +177,7 @@ void test("Popular Manga slides carry authors, the summary, rating and compact v
 });
 
 void test("series details read the definition list and the status badge", () => {
-  const html = `<div class="div-manga"><img class="manga-cover-main" src="https://img.example/62616.png"><div class="v2-hero-head"><h1 class="title">How To Draw an Ellipse</h1><div><span><i class="fas fa-star"></i> <strong>9.06</strong>/10 <span>(57 votes)</span></span><span><span>Ongoing</span></span></div></div><dl><dt>Authors</dt><dd><a href="${BASE}/author/41885">섬멍</a></dd><dt>Artists</dt><dd><a href="${BASE}/author/41885">섬멍</a><a href="${BASE}/author/1">--</a></dd><dt>Genres</dt><dd><a href="${BASE}/genre/drama">Drama</a><a href="${BASE}/genre/webtoons">Webtoons</a><a href="${BASE}/genre/webtoons">Webtoons</a></dd></dl></div><div class="summary"><div class="content"> A summary. </div></div>`;
+  const html = `<div class="div-manga"><img class="manga-cover-main" src="https://img.example/62616.png"><div class="v2-hero-head"><h1 class="title">How To Draw an Ellipse</h1><p>타원을 그리는 법</p><div><span><i class="fas fa-star"></i> <strong>9.06</strong>/10 <span>(57 votes)</span></span><span><i class="fas fa-eye"></i> 109,896</span><span><i class="fas fa-bookmark"></i> 583 followers</span><span><span>Ongoing</span></span></div></div><dl><dt>Authors</dt><dd><a href="${BASE}/author/41885">섬멍</a></dd><dt>Artists</dt><dd><a href="${BASE}/author/41885">섬멍</a><a href="${BASE}/author/1">--</a></dd><dt>Genres</dt><dd><a href="${BASE}/genre/drama">Drama</a><a href="${BASE}/genre/webtoons">Webtoons</a><a href="${BASE}/genre/webtoons">Webtoons</a></dd></dl></div><div class="summary"><div class="content"> A summary. </div></div>`;
   const { mangaInfo } = parseMangaDetails(
     cheerio.load(html),
     BASE,
@@ -196,6 +196,54 @@ void test("series details read the definition list and the status badge", () => 
     mangaInfo.tagGroups?.[0]?.tags.map((tag) => tag.title),
     ["Drama", "Webtoons"],
   );
+  assert.deepEqual(mangaInfo.secondaryTitles, ["타원을 그리는 법"]);
+  assert.equal(mangaInfo.rating, 0.906);
+  assert.deepEqual(mangaInfo.additionalInfo, { Views: "109.9K", Followers: "583" });
+  assert.deepEqual(mangaInfo.extras, []);
+});
+
+void test("series details list same-author titles and recommendations, and skip an unrated score", () => {
+  const card = (slug: string, chapter: string) =>
+    `<div class="comic-card"><a href="${BASE}/manga/${slug}"><img data-src="https://img.example/${slug}.jpg"><h3>${slug}</h3><p>${chapter}</p></a></div>`;
+  const html = `<div class="div-manga"><div class="v2-hero-head"><h1>Jinx</h1><div><span><i class="fas fa-star"></i> <strong>0.00</strong>/10 <span>(0 votes)</span></span></div></div></div><div class="v2-same-author"><p class="comment-title">Same Author/Artist</p>${card("bj-alex-em", "Ch. 97")}</div><div class="div-recommendations"><p class="title">Recommendations</p>${card("abnormal-rommate", "Ch. 125 · Side Story 25")}${card("sign+", "No chapters yet")}</div>`;
+  const { mangaInfo } = parseMangaDetails(
+    cheerio.load(html),
+    BASE,
+    "jinx",
+    `${BASE}/manga/jinx`,
+    ContentRating.MATURE,
+  );
+  assert.equal(mangaInfo.rating, undefined);
+  assert.equal(mangaInfo.additionalInfo, undefined);
+  assert.deepEqual(mangaInfo.extras, [
+    {
+      type: "relation",
+      id: "same_author",
+      title: "Same Author/Artist",
+      items: [
+        {
+          id: "bj-alex-em",
+          title: "bj-alex-em",
+          imageUrl: "https://img.example/bj-alex-em.jpg",
+          subtitle: "Ch. 97",
+        },
+      ],
+    },
+    {
+      type: "relation",
+      id: "recommendations",
+      title: "Recommendations",
+      items: [
+        {
+          id: "abnormal-rommate",
+          title: "abnormal-rommate",
+          imageUrl: "https://img.example/abnormal-rommate.jpg",
+          subtitle: "Ch. 125",
+        },
+        { id: "sign+", title: "sign+", imageUrl: "https://img.example/sign+.jpg" },
+      ],
+    },
+  ]);
 });
 
 void test("chapters keep the whole label as their title and read volume, number and date", () => {

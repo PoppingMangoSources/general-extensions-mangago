@@ -37,6 +37,19 @@ Checked against live pages on 2026-12-21:
 - Reader pages are `.carousel-item > img[data-src]`; the page holds other images outside the
   carousel (96 carousel images of 116 on the sampled chapter).
 
+### Title page extras (alpha.26)
+
+- `.v2-hero-head > p` is the original title (`타원을 그리는 법`), sometimes several joined by `;`.
+- The hero lists `fa-star` `<strong>9.06</strong>/10 (57 votes)`, `fa-eye` `109,896` and
+  `fa-bookmark` `583 followers`. The score becomes the rating (score / 10) unless it has 0 votes;
+  views and followers go into Additional Info, compacted.
+- Same Author/Artist is `.v2-same-author` (absent when there are none) and Recommendations is
+  `.div-recommendations` (9 cards), both ordinary `.comic-card > a` cards, shown as relation
+  sections. A card can read `Ch. 125 · Side Story 25`; only the first number is the chapter.
+- Left out: Duplicated Manga (`showManga(82003)` loads `/api/manga-detail/{id}`, a modal with
+  no slug, so it cannot be opened), the gallery (`.owl-carousel img.item`, page previews from
+  the chapters, not artwork) and the collections list (not titles).
+
 ## Expiring chapter links
 
 Compared the reader with the current Keiyoushi VyvyManga implementation on

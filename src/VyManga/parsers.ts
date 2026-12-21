@@ -5,6 +5,7 @@ import {
   ContentRating,
   type Chapter,
   type FeaturedCarouselItem,
+  type MangaInfoExtra,
   type SourceManga,
   type Tag,
   type TagSection,
@@ -121,10 +122,10 @@ const parseCard = ($: CheerioAPI, base: string, element: AnyNode): MangaCard | u
   };
 };
 
-export const parseCards = ($: CheerioAPI, base: string): MangaCard[] => {
+export const parseCards = ($: CheerioAPI, base: string, selector = CARD_SELECTOR): MangaCard[] => {
   const cards: MangaCard[] = [];
   const seen = new Set<string>();
-  for (const element of $(CARD_SELECTOR).toArray()) {
+  for (const element of $(selector).toArray()) {
     const card = parseCard($, base, element);
     if (card && !seen.has(card.mangaId)) {
       seen.add(card.mangaId);
@@ -205,11 +206,29 @@ export const parseMangaDetails = (
       .find((text) => parseStatus(text) !== "Unknown") ?? "",
   );
 
+  // Under the title: the original title, then "9.06/10 (57 votes)", views and followers.
+  const head = info.find(".v2-hero-head");
+  const secondaryTitles = head
+    .children("p")
+    .first()
+    .text()
+    .split(/\s*;\s*/)
+    .map((title) => Application.decodeHTMLEntities(title.trim()))
+    .filter((title) => title && title !== primaryTitle);
+  const stat = (icon: string) =>
+    head.find(`i.${icon}`).first().parent().text().replace(/\s+/g, " ").trim();
+  const [, score, votes] = /([\d.]+)\s*\/\s*10\s*\(([\d,]+)/.exec(stat("fa-star")) ?? [];
+  const additionalInfo: Record<string, string> = {};
+  const views = formatCount(stat("fa-eye"));
+  if (views) additionalInfo.Views = views;
+  const followers = formatCount(/[\d,.]+/.exec(stat("fa-bookmark"))?.[0]);
+  if (followers) additionalInfo.Followers = followers;
+
   return {
     mangaId,
     mangaInfo: {
       primaryTitle,
-      secondaryTitles: [],
+      secondaryTitles,
       thumbnailUrl,
       synopsis,
       author,
@@ -220,11 +239,30 @@ export const parseMangaDetails = (
       isWebtoon: genreTags.some((tag) =>
         /^(?:manhwa|manhua|webtoons?|long strip)$/i.test(tag.title),
       ),
+      // A title nobody has voted on shows 0.
+      ...(score && votes !== "0" && { rating: Number(score) / 10 }),
+      ...(Object.keys(additionalInfo).length && { additionalInfo }),
       tagGroups,
+      extras: relatedSections($, base),
       shareUrl,
     },
   };
 };
+
+// Both lists are cards in the series page itself; the site prints them under these names.
+const relatedSections = ($: CheerioAPI, base: string): MangaInfoExtra[] =>
+  [
+    { id: "same_author", title: "Same Author/Artist", selector: ".v2-same-author" },
+    { id: "recommendations", title: "Recommendations", selector: ".div-recommendations" },
+  ].flatMap(({ id, title, selector }) => {
+    const items = parseCards($, base, `${selector} ${CARD_SELECTOR}`).map((card) => ({
+      id: card.mangaId,
+      title: card.title,
+      imageUrl: card.imageUrl,
+      ...(card.subtitle && { subtitle: card.subtitle }),
+    }));
+    return items.length ? [{ type: "relation" as const, id, title, items }] : [];
+  });
 
 // Paperback rejects ids containing characters outside this set.
 const SAFE_ID_REGEX = /[^a-zA-Z0-9._\-@()[\]%?#+=/&:]/g;
