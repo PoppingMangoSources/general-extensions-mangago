@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-21T20:23:57.585Z",
+  "buildTime": "2026-12-21T20:35:41.192Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -639,7 +639,7 @@
     {
       "name": "VyManga",
       "description": "Extension that pulls content from mangavyvy.net and mangavyvy.com.",
-      "version": "1.0.0-alpha.25",
+      "version": "1.0.0-alpha.26",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "ADULT",
