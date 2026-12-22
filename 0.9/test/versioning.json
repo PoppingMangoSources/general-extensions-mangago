@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-22T16:44:18.866Z",
+  "buildTime": "2026-12-22T20:15:17.806Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -9,6 +9,29 @@
     "description": "Novels, manga, manhwa & manhua for Paperback 0.9 — maintained by Popmango."
   },
   "sources": [
+    {
+      "name": "AllManga",
+      "description": "Extension that pulls content from allmanga.to.",
+      "version": "1.0.0-alpha.5",
+      "icon": "icon.png",
+      "language": "en",
+      "contentRating": "MATURE",
+      "capabilities": [
+        1,
+        16,
+        4,
+        64,
+        32
+      ],
+      "badges": [],
+      "developers": [
+        {
+          "name": "Popmango",
+          "github": "https://github.com/PoppingMangoSources"
+        }
+      ],
+      "id": "AllManga"
+    },
     {
       "name": "BunManga",
       "description": "Extension that pulls content from bunmanga.com.",
