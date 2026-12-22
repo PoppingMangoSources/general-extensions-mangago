@@ -4,6 +4,10 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 process.chdir(root);
+// Git points a hook in a linked worktree at the real repository, and the script tests would
+// then run their throwaway commits and settings there.
+for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
+  delete process.env[name];
 const run = (command, args, options = {}) =>
   execFileSync(command, args, { cwd: root, stdio: "inherit", ...options });
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();

@@ -77,6 +77,29 @@ void test("CI validates already-pushed commits on every merge parent", (t) => {
   assert.match(manual.stderr, /attribution/);
 });
 
+void test("gates ignore the repository a worktree's hook points them at", (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pb-hook-env-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const real = path.join(cwd, "real");
+  const work = path.join(cwd, "work");
+  for (const directory of [real, work]) execFileSync("git", ["init", "-q", directory]);
+  fs.mkdirSync(path.join(work, "scripts"));
+  fs.copyFileSync(path.join(root, "scripts/validate.mjs"), path.join(work, "scripts/validate.mjs"));
+  // Stands in for a script test that runs git in its own folder.
+  fs.writeFileSync(
+    path.join(work, "scripts/check-commits.mjs"),
+    'import { execFileSync } from "node:child_process";\n' +
+      'execFileSync("git", ["config", "--local", "pb.leaked", "yes"]);\n',
+  );
+  spawnSync(process.execPath, ["scripts/validate.mjs", "--base", "HEAD"], {
+    cwd: work,
+    env: { ...process.env, GIT_DIR: path.join(real, ".git") },
+  });
+  const leaked = (directory) => fs.readFileSync(path.join(directory, ".git/config"), "utf8");
+  assert.doesNotMatch(leaked(real), /leaked/);
+  assert.match(leaked(work), /leaked/);
+});
+
 void test("automatic setup enables unsigned owner commits and rejects a co-author at commit time", (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pb-commit-hook-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
