@@ -75,8 +75,15 @@ const apiUrl = (path: string, params: Params = {}) => {
   return url.toString();
 };
 
-const fetchText = async (url: string, headers?: Record<string, string>): Promise<string> => {
-  const [response, buffer] = await Application.scheduleRequest({ url, method: "GET", headers });
+// Without the cookie the site answers a page with a script that sets it and reloads; the API
+// does not ask for it.
+const PAGE = { headers: { accept: "text/html" }, cookies: { tkv: "1" } };
+
+const fetchText = async (
+  url: string,
+  request: Pick<Request, "headers" | "cookies"> = {},
+): Promise<string> => {
+  const [response, buffer] = await Application.scheduleRequest({ url, method: "GET", ...request });
   if (response.status === 404) throw new Error(`Toonkotsu has no such page: ${url}`);
   if (response.status !== 200) {
     throw new Error(`Toonkotsu answered ${response.status} for ${url}`);
@@ -85,7 +92,7 @@ const fetchText = async (url: string, headers?: Record<string, string>): Promise
 };
 
 const fetchJson = async <T>(url: string): Promise<T> => {
-  const text = await fetchText(url, { accept: "application/json" });
+  const text = await fetchText(url, { headers: { accept: "application/json" } });
   try {
     return JSON.parse(text) as T;
   } catch (error) {
@@ -148,17 +155,18 @@ export const fetchGroups = async (): Promise<string[]> =>
 
 // The title page's React payload carries everything the page shows.
 export const fetchTitlePayload = (mangaId: string): Promise<string> =>
-  fetchText(apiUrl(`/manga/${mangaId}`, { _rsc: "1" }), { rsc: "1" });
+  fetchText(apiUrl(`/manga/${mangaId}`, { _rsc: "1" }), { ...PAGE, headers: { rsc: "1" } });
 
 // No endpoint lists the detailed tags; each kind's page shows them as chips.
 export const fetchDetailedTags = async (kind: { id: number; slug: string }) =>
-  parseDetailedTags(cheerio.load(await fetchText(apiUrl(`/tags/${kind.id}-${kind.slug}`))));
+  parseDetailedTags(cheerio.load(await fetchText(apiUrl(`/tags/${kind.id}-${kind.slug}`), PAGE)));
 
 // A previous site's id redirects from `/title/{id}` to the title's current page.
 export const resolveTitleId = async (oldId: string): Promise<string> => {
   const [response] = await Application.scheduleRequest({
     url: `${BASE_URL}/title/${oldId}`,
     method: "GET",
+    ...PAGE,
   });
   const location = Object.entries(response.headers).find(
     ([key]) => key.toLowerCase() === "location",

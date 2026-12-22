@@ -2,7 +2,7 @@
 title: Toonkotsu
 type: subsystem
 created: 2026-11-02
-updated: 2026-12-13
+updated: 2026-12-22
 sources:
   - code: src/Toonkotsu/
   - code: test/unit/Toonkotsu.test.ts
@@ -82,6 +82,12 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 - `GET /manga/{id}?_rsc=1` with `rsc: 1` returns the React payload. A missing title is a 200
   error page with no card, which `parseMangaDetails` turns into an error.
+- ⚠️ Since 2026-12-22 the site's pages (`/manga/`, `/tags/`, `/title/`) want the cookie
+  `tkv=1`. Without it they answer 200 with a script that sets it and reloads, so every title
+  failed to open. The API does not ask for it. It is sent through `cookies` so the stored
+  Cloudflare cookie still goes along (`CookieStorageInterceptor` merges request cookies over
+  its own). Confirmed working with the same request on the Aidoku source; not checked from
+  the sandbox, which Cloudflare blocks.
 - The title's card is the copy with an `authors` array; its state with `contentRating` appears
   twice and only one copy has `rank`. Editions, synopsis (a single-key `{ text }` node), detailed
   tags (`tags[0].spoiler`), the details list (`dt`/`dd`), "Also known as" and "Staff" lists and

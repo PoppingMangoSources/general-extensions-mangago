@@ -66,6 +66,34 @@ void test("a text row is skipped by its UTF-8 length, even with the next row on 
   assert.equal(text.length, 3);
 });
 
+void test("the title payload is asked for with the cookie the site's pages want", async () => {
+  const asked: {
+    url: string;
+    headers?: Record<string, string>;
+    cookies?: Record<string, string>;
+  }[] = [];
+  const page = '1:{"id":"wd84ze5xk"}\n';
+  Object.assign(globalThis, {
+    Application: {
+      scheduleRequest: async (request: (typeof asked)[number]) => {
+        asked.push(request);
+        // What the site answers without its cookie: a script that sets it and reloads.
+        const body =
+          request.cookies?.tkv === "1"
+            ? page
+            : '<script>document.cookie="tkv=1;path=/";location.reload()</script>';
+        return [{ status: 200, url: request.url, headers: {} }, body];
+      },
+      arrayBufferToUTF8String: (body: string) => body,
+    },
+  });
+  const { fetchTitlePayload } = await import("../../src/Toonkotsu/network");
+  const payload = await fetchTitlePayload("wd84ze5xk");
+  assert.deepEqual(parseFlight(payload), [{ id: "wd84ze5xk" }]);
+  assert.equal(asked[0]?.url, "https://toonkotsu.com/manga/wd84ze5xk?_rsc=1");
+  assert.equal(asked[0]?.headers?.rsc, "1");
+});
+
 void test("cards follow the ratings, types, blocked tags and blocked publishers", () => {
   const card = { id: "a", title: "A", originalLanguage: "ko", tagNames: ["Action"] };
   assert.ok(allows(card, settings));
