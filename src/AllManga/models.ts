@@ -5,7 +5,7 @@ import { type SortingOption } from "@paperback/types";
 
 export const DOMAIN = "https://mkissa.to";
 export const MIRROR_HOSTS = ["mkissa.to", "allmanga.to"];
-export const API_URL = "https://api.allanime.day/api";
+export const API_URL = "https://api.mkissa.net/api";
 
 export const THUMBNAIL_CDN = "https://wp.youtube-anime.com/aln.youtube-anime.com/";
 export const IMAGE_CDN = "https://wp.youtube-anime.com";
@@ -66,7 +66,7 @@ export const LATEST_QUERY = `query($search: SearchInput, $size: Int, $page: Int,
 }`;
 
 export const DETAILS_QUERY = `query($id: String!) {
-  manga(_id: $id) { _id name thumbnail description authors genres tags status altNames englishName }
+  manga(_id: $id) { _id name thumbnail description authors genres tags status altNames englishName type }
 }`;
 
 export const CHAPTERS_QUERY = `query($id: String!, $showId: String!) {
@@ -74,11 +74,10 @@ export const CHAPTERS_QUERY = `query($id: String!, $showId: String!) {
   episodeInfos(showId: $showId, episodeNumStart: 0, episodeNumEnd: 9999) { episodeIdNum notes uploadDates }
 }`;
 
-// `manga` must be selected or chapterPages resolves to null.
-export const PAGES_QUERY = `query($mangaId: String!, $translationType: VaildTranslationTypeMangaEnumType!, $chapterString: String!, $limit: Int!, $offset: Int) {
-  chapterPages(mangaId: $mangaId, translationType: $translationType, chapterString: $chapterString, limit: $limit, offset: $offset) {
-    edges { pictureUrlHead pictureUrls }
-    manga { _id countryOfOrigin }
+// The site's reader uses `chapterPages`, which wants a signed request; this one does not.
+export const PAGES_QUERY = `query($mangaId: String!, $translationType: VaildTranslationTypeMangaEnumType!, $chapterString: String!, $limit: Int!) {
+  chaptersForRead(mangaId: $mangaId, translationType: $translationType, chapterString: $chapterString, limit: $limit) {
+    edges { streamerId pictureUrlHead pictureUrls }
   }
 }`;
 
@@ -136,6 +135,7 @@ export interface MangaDetail {
   status?: string | null;
   altNames?: string[] | null;
   englishName?: string | null;
+  type?: string | null;
 }
 
 export interface DetailsData {
@@ -164,18 +164,13 @@ export interface ChaptersData {
 export type PictureUrl = string | { url?: string | null };
 
 export interface ChapterPageEdge {
+  streamerId?: string | null;
   pictureUrlHead?: string | null;
   pictureUrls?: PictureUrl[] | null;
 }
 
 export interface PagesData {
-  chapterPages?: { edges: ChapterPageEdge[] } | null;
-}
-
-export interface SigningBootstrap {
-  epoch: number;
-  partB: string;
-  switchAt: number;
+  chaptersForRead?: { edges: ChapterPageEdge[] } | null;
 }
 
 export const SORTING_OPTIONS: SortingOption[] = [
@@ -262,8 +257,14 @@ export const GENRE_OPTIONS: string[] = [
   "Zombies",
 ];
 
+// A tag has to match exactly, as in `format:long_strip`, so its id decodes back to the name.
 export function genreId(name: string): string {
-  return name.replace(/[^A-Za-z0-9]+/g, "_");
+  return GENRE_OPTIONS.includes(name)
+    ? name.replace(/[^A-Za-z0-9]+/g, "_")
+    : encodeURIComponent(name).replace(
+        /[!'*~]/g,
+        (character) => `%${character.charCodeAt(0).toString(16)}`,
+      );
 }
 
 export const GENRE_NAME_BY_ID: Record<string, string> = Object.fromEntries(

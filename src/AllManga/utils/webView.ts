@@ -4,7 +4,11 @@
 import { type CookieStorageInterceptor } from "@paperback/types";
 import * as cheerio from "cheerio";
 
-import { DOMAIN, type PagesData } from "../models";
+import { DOMAIN, type ChapterPageEdge } from "../models";
+
+interface Payload {
+  chapterPages?: { edges: ChapterPageEdge[] } | null;
+}
 
 // Match the parser pin, not its current iframe-realm implementation.
 const parsePinnedParserKey = ($: cheerio.CheerioAPI): string | undefined => {
@@ -27,7 +31,7 @@ const parsePinnedParserKey = ($: cheerio.CheerioAPI): string | undefined => {
   return key.length > 0 ? key : undefined;
 };
 
-const buildBootstrap = (pinnedKey: string | undefined): string => {
+const buildBootstrap = (chapterPath: string, pinnedKey: string | undefined): string => {
   // Claiming the key first makes the page's own defineProperty throw, which its try/catch
   // swallows. Both flags have to stay false for that to happen.
   const pin =
@@ -76,6 +80,20 @@ const buildBootstrap = (pinnedKey: string | undefined): string => {
         return parsed;
       });
     };
+    // The chapter only opens from inside the site, whose router handles clicks from this point on.
+    var listen = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (type) {
+      if (type === "click" && this === document.documentElement) {
+        EventTarget.prototype.addEventListener = listen;
+        setTimeout(function () {
+          var link = document.createElement("a");
+          link.href = ${JSON.stringify(chapterPath)};
+          document.body.append(link);
+          link.click();
+        }, 50);
+      }
+      return listen.apply(this, arguments);
+    };
     setTimeout(function () { finish(""); }, 25000);
   })();
 `;
@@ -85,40 +103,26 @@ export async function pageListViaWebView(
   mangaId: string,
   chapterNum: string,
   cookieInterceptor: CookieStorageInterceptor,
-): Promise<PagesData | undefined> {
-  const readerUrl = `${DOMAIN}/manga/${mangaId}/chapter-${chapterNum}-sub`;
+): Promise<ChapterPageEdge[]> {
+  // Cloudflare keeps a copy of this page, so it loads while the site's server does not answer.
+  const entryUrl = `${DOMAIN}/manga`;
   const cookies = cookieInterceptor.cookiesForUrl(`${DOMAIN}/`);
   const userAgent = await Application.getDefaultUserAgent();
 
-  const [, buffer] = await Application.scheduleRequest({ url: readerUrl, method: "GET" });
+  const [, buffer] = await Application.scheduleRequest({ url: entryUrl, method: "GET" });
   const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-  $("head").prepend(`<script>${buildBootstrap(parsePinnedParserKey($))}</script>`);
+  const chapterPath = `/manga/${mangaId}/chapter-${chapterNum}-sub`;
+  $("head").prepend(`<script>${buildBootstrap(chapterPath, parsePinnedParserKey($))}</script>`);
 
   const raw = await Application.executeInWebView({
-    source: { html: $.html(), baseUrl: readerUrl, loadCSS: false, loadImages: false, userAgent },
+    source: { html: $.html(), baseUrl: entryUrl, loadCSS: false, loadImages: false, userAgent },
     inject: `return window.__allMangaResult__`,
     storage: { cookies },
   });
 
-  if (typeof raw.result !== "string" || raw.result.length === 0) {
-    return undefined;
-  }
+  if (typeof raw.result !== "string" || raw.result.length === 0) return [];
 
-  return parseWebViewPayload(raw.result);
-}
-
-// chapterPages may be top-level or nested under a GraphQL `data` envelope.
-function parseWebViewPayload(payload: string): PagesData | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(payload);
-  } catch {
-    return undefined;
-  }
-
-  const root = parsed as { chapterPages?: unknown; data?: { chapterPages?: unknown } };
-  const chapterPages = root.chapterPages ?? root.data?.chapterPages;
-  if (!chapterPages) return undefined;
-
-  return { chapterPages: chapterPages as PagesData["chapterPages"] };
+  // chapterPages may be top-level or nested under a GraphQL `data` envelope.
+  const root = JSON.parse(raw.result) as Payload & { data?: Payload };
+  return (root.chapterPages ?? root.data?.chapterPages)?.edges ?? [];
 }

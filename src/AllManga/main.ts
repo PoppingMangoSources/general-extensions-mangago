@@ -34,6 +34,7 @@ import {
   LATEST_QUERY,
   LIMIT,
   MIRROR_HOSTS,
+  PAGES_QUERY,
   POPULAR_QUERY,
   RANDOM_QUERY,
   SEARCH_QUERY,
@@ -44,16 +45,18 @@ import {
   SECTION_POPULAR_WEEK,
   SECTION_RECOMMENDED,
   SORTING_OPTIONS,
+  type ChapterPageEdge,
   type ChaptersData,
   type DetailsData,
   type MangaCard,
   type PageMetadata,
+  type PagesData,
   type PopularData,
   type RandomData,
   type SearchData,
   type SearchMetadata,
 } from "./models";
-import makeRequest, { AllMangaInterceptor, fetchChapterPagesViaApi } from "./network";
+import makeRequest, { AllMangaInterceptor } from "./network";
 import {
   dateFromParts,
   formatCount,
@@ -340,7 +343,7 @@ export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
         .filter(([, s]) => s === state)
         .map(([id]) => id);
     // Fixed option ids map to genres; detail-only ids map to tags
-    const toNames = (id: string) => GENRE_NAME_BY_ID[id] ?? id.replace(/_/g, " ");
+    const toNames = (id: string) => GENRE_NAME_BY_ID[id] ?? decodeURIComponent(id);
     const isGenre = (id: string) => id in GENRE_NAME_BY_ID;
     const includedIds = ids("included");
     const excludedIds = ids("excluded");
@@ -384,13 +387,24 @@ export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
     const mangaId = chapter.sourceManga.mangaId;
-    const quality = getImageQuality();
-
-    let data = await pageListViaWebView(mangaId, chapter.chapterId, this.cookieStorageInterceptor);
-    if (!data?.chapterPages?.edges?.length) {
-      data = await fetchChapterPagesViaApi(mangaId, chapter.chapterId);
+    let edges: ChapterPageEdge[];
+    try {
+      const data = await makeRequest<PagesData>(PAGES_QUERY, {
+        mangaId,
+        translationType: "sub",
+        chapterString: chapter.chapterId,
+        limit: 10,
+      });
+      edges = data.chaptersForRead?.edges ?? [];
+    } catch (error) {
+      // Reading quickly draws a human check that only the site's own page can answer.
+      if (!(error instanceof Error && error.message.includes("NEED_CAPTCHA"))) throw error;
+      edges = await pageListViaWebView(mangaId, chapter.chapterId, this.cookieStorageInterceptor);
+      if (edges.length === 0) {
+        throw new Error("AllManga is asking for a human check. Try again in a few minutes.");
+      }
     }
-    const pages = data ? parsePageUrls(data, quality) : [];
+    const pages = parsePageUrls(edges, getImageQuality());
 
     if (pages.length === 0) {
       throw new Error(`No pages found for chapter ${chapter.chapterId}.`);

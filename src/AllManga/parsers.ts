@@ -9,11 +9,11 @@ import {
   genreId,
   IMAGE_CDN,
   THUMBNAIL_CDN,
+  type ChapterPageEdge,
   type ChaptersData,
   type DateParts,
   type EpisodeInfo,
   type MangaDetail,
-  type PagesData,
   type PictureUrl,
 } from "./models";
 
@@ -66,14 +66,23 @@ export function formatCount(value: string | number): string {
 export function dateFromParts(parts?: DateParts | null): Date | undefined {
   if (!parts || parts.year == null) return undefined;
   const date = new Date(
-    parts.year,
-    parts.month ?? 0,
-    parts.date ?? 1,
-    parts.hour ?? 0,
-    parts.minute ?? 0,
-    parts.second ?? 0,
+    Date.UTC(
+      parts.year,
+      parts.month ?? 0,
+      parts.date ?? 1,
+      parts.hour ?? 0,
+      parts.minute ?? 0,
+      parts.second ?? 0,
+    ),
   );
   return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+// Tags mix names with slugs such as `format:long_strip`
+function tagTitle(name: string): string {
+  const slug = /^[a-z]+:(.+)$/.exec(name)?.[1];
+  if (slug == undefined) return name;
+  return slug.replace(/_/g, " ").replace(/(^|\s)[a-z]/g, (start) => start.toUpperCase());
 }
 
 function applyImageQuality(url: string, quality: string): string {
@@ -101,13 +110,13 @@ export function parseMangaDetails(mangaId: string, detail: MangaDetail): SourceM
   const seen = new Set<string>();
   const tags: Tag[] = [];
   for (const name of genreNames) {
-    const id = genreId(name);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    tags.push({ id, title: name });
+    const title = tagTitle(name);
+    if (seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+    tags.push({ id: genreId(name), title });
   }
 
-  const author = detail.authors?.[0]?.trim() || undefined;
+  const author = detail.authors?.map((name) => name.trim()).join(", ") || undefined;
   const contentRating = contentRatingForGenres(genreNames);
 
   return {
@@ -123,6 +132,8 @@ export function parseMangaDetails(mangaId: string, detail: MangaDetail): SourceM
       contentRating,
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : [],
       shareUrl: `${DOMAIN}/manga/${mangaId}`,
+      isWebtoon:
+        /^(?:manhwa|manhua)$/i.test(detail.type ?? "") || genreNames.includes("format:long_strip"),
     },
   };
 }
@@ -168,18 +179,20 @@ function pictureUrlOf(entry: PictureUrl): string | undefined {
   return typeof entry === "string" ? entry : (entry?.url ?? undefined);
 }
 
-export function parsePageUrls(data: PagesData, quality: string): string[] {
-  const edges = data.chapterPages?.edges ?? [];
+export function parsePageUrls(edges: ChapterPageEdge[], quality: string): string[] {
   if (edges.length === 0) return [];
 
+  // The site's own server; the others are mirrors of other sites and often dead.
   const edge =
+    edges.find((e) => e.streamerId === "allanime" && e.pictureUrls?.length) ??
     edges.find((e) => {
       const hasAbsolute = (e.pictureUrls ?? []).some((p) => {
         const url = pictureUrlOf(p);
         return url != null && ABSOLUTE_URL_REGEX.test(url);
       });
       return hasAbsolute || e.pictureUrlHead != null;
-    }) ?? edges[0];
+    }) ??
+    edges[0];
 
   const server = edge.pictureUrlHead;
   const imageDomain = server
