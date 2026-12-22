@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-22T20:19:50.792Z",
+  "buildTime": "2026-12-22T21:23:56.814Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -12,7 +12,7 @@
     {
       "name": "AllManga",
       "description": "Extension that pulls content from allmanga.to.",
-      "version": "1.0.0-alpha.5",
+      "version": "1.0.0-alpha.6",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "MATURE",
