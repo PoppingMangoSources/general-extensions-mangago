@@ -5,7 +5,7 @@
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/PoppingMangoSources/general-extensions-mangago@0.9%2Fstable/media/badge-ios.svg?v=2" alt="iOS / iPadOS" height="28"/>
   <img src="https://cdn.jsdelivr.net/gh/PoppingMangoSources/general-extensions-mangago@0.9%2Fstable/media/badge-version.svg?v=2" alt="Paperback 0.9+" height="28"/>
-  <img src="https://raw.githubusercontent.com/PoppingMangoSources/general-extensions-mangago/0.9/test/media/badge-count.svg" alt="29 sources" height="28"/>
+  <img src="https://raw.githubusercontent.com/PoppingMangoSources/general-extensions-mangago/0.9/test/media/badge-count.svg" alt="30 sources" height="28"/>
 </p>
 
 <p align="center">
@@ -33,12 +33,13 @@ Toonkotsu separates chapter numbers reused across volumes with a decimal volume 
 
 ## Sources
 
-**29 sources:** 24 manga, manhwa & manhua, and 5 novels, all available from `0.9/test`.
+**30 sources:** 25 manga, manhwa & manhua, and 5 novels, all available from `0.9/test`.
 
 ### Manga, Manhwa & Manhua
 
 | Source                                                                                                                                                                          | Site                                               |
 | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------- |
+| <img src="https://raw.githubusercontent.com/PoppingMangoSources/general-extensions-mangago/0.9/test/media/sources/allmanga.png" width="22" align="top"/> **AllManga**           | [mkissa.to](https://mkissa.to)                     |
 | <img src="https://cdn.jsdelivr.net/gh/PoppingMangoSources/general-extensions-mangago@0.9%2Fstable/media/sources/bunmanga.png" width="22" align="top"/> **BunManga**             | [bunmanga.com](https://bunmanga.com)               |
 | <img src="https://cdn.jsdelivr.net/gh/PoppingMangoSources/general-extensions-mangago@0.9%2Fstable/media/sources/chikari.png" width="22" align="top"/> **Chikari**               | [chikari.moe](https://chikari.moe)                 |
 | <img src="https://cdn.jsdelivr.net/gh/PoppingMangoSources/general-extensions-mangago@0.9%2Fstable/media/sources/cocomic.png" width="22" align="top"/> **Cocomic**               | [cocomic.co](https://cocomic.co)                   |
