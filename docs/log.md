@@ -102,3 +102,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-21: VyManga (alpha.26) adds Same Author/Artist and Recommendations to the title page, with the original title, the rating, views and followers.
 - 2026-12-22: Toonkotsu (alpha.40) sends the `tkv=1` cookie the site's pages now want, so title details load again.
 - 2026-12-22: AllManga (alpha.5, from inkdex's alpha.4) reads chapter pages from the API instead of the site's reader page, which times out.
+- 2026-12-22: AllManga (alpha.6) lets the site's own page answer a human check, waits out rate limits on every request, finds tapped tags, reads times as UTC, and marks webtoons. The wiki's claim that the check clears in seconds was wrong and is corrected.

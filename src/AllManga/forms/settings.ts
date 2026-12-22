@@ -24,7 +24,8 @@ export class AllMangaSettingsForm extends Form {
             value: [getImageQuality()],
             minItemCount: 1,
             maxItemCount: 1,
-            options: [
+            layout: "list",
+            items: [
               { id: "original", title: "Original" },
               { id: "800", title: "Wp-800" },
               { id: "480", title: "Wp-480" },

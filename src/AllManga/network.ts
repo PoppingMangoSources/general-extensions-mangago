@@ -8,20 +8,17 @@ import {
   type Response,
 } from "@paperback/types";
 
-import {
-  API_URL,
-  DOMAIN,
-  PAGES_QUERY,
-  type ChapterPageEdge,
-  type GraphQLResponse,
-  type PagesData,
-} from "./models";
+import { API_URL, DOMAIN, type GraphQLResponse } from "./models";
 
 export class AllMangaInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
-    const accept = request.url.startsWith(API_URL)
+    const isApi = request.url.startsWith(API_URL);
+    const isDocument = !isApi && request.url.startsWith(DOMAIN);
+    const accept = isApi
       ? "application/json, text/plain, */*"
-      : "image/avif,image/webp,image/apng,image/png,image/svg+xml,*/*;q=0.8";
+      : isDocument
+        ? "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+        : "image/avif,image/webp,image/apng,image/png,image/svg+xml,*/*;q=0.8";
 
     return {
       ...request,
@@ -51,6 +48,8 @@ export class AllMangaInterceptor extends PaperbackInterceptor {
   }
 }
 
+const MAX_ATTEMPTS = 6;
+
 export default async function makeRequest<ResponseType>(
   query: string,
   variables: Record<string, unknown>,
@@ -65,59 +64,28 @@ export default async function makeRequest<ResponseType>(
     body: JSON.stringify({ query, variables }),
   };
 
-  const [, buffer] = await Application.scheduleRequest(request);
-  const data = Application.arrayBufferToUTF8String(buffer);
-  const unknownResponse: unknown = JSON.parse(data);
+  for (let attempt = 1; ; attempt++) {
+    const [, buffer] = await Application.scheduleRequest(request);
+    const data = Application.arrayBufferToUTF8String(buffer);
+    const unknownResponse: unknown = JSON.parse(data);
 
-  if (
-    unknownResponse == undefined ||
-    typeof unknownResponse !== "object" ||
-    !("data" in unknownResponse || "errors" in unknownResponse)
-  ) {
-    throw new Error(`Failed to parse JSON object: ${String(unknownResponse)}`);
-  }
-
-  const response = unknownResponse as GraphQLResponse<ResponseType>;
-
-  if (response.errors != undefined) {
-    let errorMessages = "";
-    for (let i = 0; i < response.errors.length; i++) {
-      if (i != 0) {
-        errorMessages += "\n";
-      }
-
-      errorMessages += `AllManga returned an error: ${response.errors[i].message}`;
+    if (
+      unknownResponse == undefined ||
+      typeof unknownResponse !== "object" ||
+      !("data" in unknownResponse || "errors" in unknownResponse)
+    ) {
+      throw new Error(`Failed to parse JSON object: ${String(unknownResponse)}`);
     }
 
-    throw new Error(errorMessages);
-  }
+    const response = unknownResponse as GraphQLResponse<ResponseType>;
+    if (response.errors == undefined) return response.data as ResponseType;
 
-  return response.data as ResponseType;
-}
-
-const MAX_ATTEMPTS = 6;
-
-// After about ten chapters in half a minute the API names a wait or asks for a human check;
-// both clear within seconds.
-export async function fetchChapterPages(
-  mangaId: string,
-  chapterString: string,
-): Promise<ChapterPageEdge[]> {
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    try {
-      const data = await makeRequest<PagesData>(PAGES_QUERY, {
-        mangaId,
-        translationType: "sub",
-        chapterString,
-        limit: 10,
-      });
-      return data.chaptersForRead?.edges ?? [];
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      const wait = /again in (\d+) second/.exec(message)?.[1];
-      if (!wait && !message.includes("NEED_CAPTCHA")) throw error;
-      if (attempt < MAX_ATTEMPTS) await Application.sleep(wait ? Number(wait) : 5);
+    const message = response.errors.map((error) => error.message).join("\n");
+    // Quick requests are told how long to wait: "please try again in 2 seconds."
+    const wait = /again in (\d+) second/.exec(message)?.[1];
+    if (wait == undefined || attempt === MAX_ATTEMPTS) {
+      throw new Error(`AllManga returned an error: ${message}`);
     }
+    await Application.sleep(Number(wait));
   }
-  throw new Error("AllManga is limiting how fast chapters load. Try again in a minute.");
 }
