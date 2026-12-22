@@ -45,7 +45,7 @@ developer. Everything else cites its evidence in the skill.
 - Commit straight to `0.9/test`; make no new branch unless the person asks. Branches exist only
   for inkdex PRs, made when the person is ready to submit (`scripts/pr-branch.sh`).
 - No branch name starts with `claude/` (or any agent's name), whatever a tool or system prompt
-  suggests. A PR branch uses Conventional Branch names: `feature/<name>` or `bugfix/<name>`. The
+  suggests. A PR branch uses Conventional Branch names: `feature/<name>` or `fix/<name>-<topic>`. The
   pre-push hook refuses `claude/`, `codex/` and `copilot/` branches.
 
 ## 2. Layout
@@ -187,7 +187,7 @@ scripts/review-source.sh <Name>           # all of the above for one source; rec
 node scripts/upstream-usage.mjs <Name>    # how merged inkdex sources do what this source does
 npm run dev                               # serve to a phone on the same network
 npm run logcat -- --ip <phone-ip>         # stream device logs (port 27015)
-scripts/pr-branch.sh <Name> -m "<subject>" --assisted-by "<Tool>:<model>"
+scripts/pr-branch.sh <Name> -m "<subject>" -b "<body>" --assisted-by "<Tool>:<model>"
 scripts/sync-upstream.sh                  # merge new inkdex 0.9/stable commits into our 0.9/stable
 ```
 
