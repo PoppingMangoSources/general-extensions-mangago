@@ -14,8 +14,8 @@ our Aidoku fork: sources mature here on `0.9/test`, then go upstream one per pul
 ## Building the branch
 
 ```sh
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "feat: Add <Name>" --assisted-by "ClaudeCode:<model>"
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "fix(<Name>): <summary>" --assisted-by "ClaudeCode:<model> Codex:<model>" --push
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "feat: Add <Name>" -b "<what it covers>" --assisted-by "ClaudeCode:<model>"
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "fix(<Name>): <summary>" -b "<what broke and how it is fixed>" --topic <words> --assisted-by "ClaudeCode:<model> Codex:<model>" --push
 ```
 
 `--assisted-by` takes every tool that helped, each `Tool:model`, space-separated; the script
@@ -27,7 +27,7 @@ It creates a worktree on `upstream/0.9/stable`, copies only `src/<Name>/` and
 `1.0.0-alpha.1`; an upstream one upstream's alpha + 1), adds the README entry in alphabetical
 order, then runs upstream's own `npm ci` and `conformance`, our source rules, the live tests
 through `check-tests.mjs`, and `check-submission.mjs`. The branch is `feature/<name>` for a new
-source and `bugfix/<name>` for an upstream one, made only when the person is ready to submit. It
+source and `fix/<name>-<topic>` for an upstream one (inkdex's own is `fix/mangafire-ratelimit-2`), made only when the person is ready to submit. It
 commits as Popmango Extensions, unsigned, with the `Assisted-by` trailer and nothing else: never
 a `Co-Authored-By`, session link or "Generated with" line in the commit or the PR text. It pushes
 only with `--push` and never opens a PR.
