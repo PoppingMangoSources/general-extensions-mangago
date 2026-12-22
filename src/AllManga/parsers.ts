@@ -9,11 +9,11 @@ import {
   genreId,
   IMAGE_CDN,
   THUMBNAIL_CDN,
+  type ChapterPageEdge,
   type ChaptersData,
   type DateParts,
   type EpisodeInfo,
   type MangaDetail,
-  type PagesData,
   type PictureUrl,
 } from "./models";
 
@@ -168,18 +168,20 @@ function pictureUrlOf(entry: PictureUrl): string | undefined {
   return typeof entry === "string" ? entry : (entry?.url ?? undefined);
 }
 
-export function parsePageUrls(data: PagesData, quality: string): string[] {
-  const edges = data.chapterPages?.edges ?? [];
+export function parsePageUrls(edges: ChapterPageEdge[], quality: string): string[] {
   if (edges.length === 0) return [];
 
+  // The site's own server; the others are mirrors of other sites and often dead.
   const edge =
+    edges.find((e) => e.sourceName === "YoutubeAnime" && e.pictureUrls?.length) ??
     edges.find((e) => {
       const hasAbsolute = (e.pictureUrls ?? []).some((p) => {
         const url = pictureUrlOf(p);
         return url != null && ABSOLUTE_URL_REGEX.test(url);
       });
       return hasAbsolute || e.pictureUrlHead != null;
-    }) ?? edges[0];
+    }) ??
+    edges[0];
 
   const server = edge.pictureUrlHead;
   const imageDomain = server

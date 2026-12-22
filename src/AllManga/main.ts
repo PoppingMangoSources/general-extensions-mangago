@@ -53,7 +53,7 @@ import {
   type SearchData,
   type SearchMetadata,
 } from "./models";
-import makeRequest, { AllMangaInterceptor, fetchChapterPagesViaApi } from "./network";
+import makeRequest, { AllMangaInterceptor, fetchChapterPages } from "./network";
 import {
   dateFromParts,
   formatCount,
@@ -63,7 +63,6 @@ import {
   parseThumbnailUrl,
 } from "./parsers";
 import type AllMangaConfig from "./pbconfig";
-import { pageListViaWebView } from "./utils/webView";
 
 export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
   globalRateLimiter = new BasicRateLimiter("rateLimiter", {
@@ -384,13 +383,8 @@ export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
     const mangaId = chapter.sourceManga.mangaId;
-    const quality = getImageQuality();
-
-    let data = await pageListViaWebView(mangaId, chapter.chapterId, this.cookieStorageInterceptor);
-    if (!data?.chapterPages?.edges?.length) {
-      data = await fetchChapterPagesViaApi(mangaId, chapter.chapterId);
-    }
-    const pages = data ? parsePageUrls(data, quality) : [];
+    const edges = await fetchChapterPages(mangaId, chapter.chapterId);
+    const pages = parsePageUrls(edges, getImageQuality());
 
     if (pages.length === 0) {
       throw new Error(`No pages found for chapter ${chapter.chapterId}.`);

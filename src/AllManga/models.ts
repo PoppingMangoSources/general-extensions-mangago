@@ -5,7 +5,7 @@ import { type SortingOption } from "@paperback/types";
 
 export const DOMAIN = "https://mkissa.to";
 export const MIRROR_HOSTS = ["mkissa.to", "allmanga.to"];
-export const API_URL = "https://api.allanime.day/api";
+export const API_URL = "https://api.mkissa.net/api";
 
 export const THUMBNAIL_CDN = "https://wp.youtube-anime.com/aln.youtube-anime.com/";
 export const IMAGE_CDN = "https://wp.youtube-anime.com";
@@ -74,11 +74,10 @@ export const CHAPTERS_QUERY = `query($id: String!, $showId: String!) {
   episodeInfos(showId: $showId, episodeNumStart: 0, episodeNumEnd: 9999) { episodeIdNum notes uploadDates }
 }`;
 
-// `manga` must be selected or chapterPages resolves to null.
-export const PAGES_QUERY = `query($mangaId: String!, $translationType: VaildTranslationTypeMangaEnumType!, $chapterString: String!, $limit: Int!, $offset: Int) {
-  chapterPages(mangaId: $mangaId, translationType: $translationType, chapterString: $chapterString, limit: $limit, offset: $offset) {
-    edges { pictureUrlHead pictureUrls }
-    manga { _id countryOfOrigin }
+// The site's reader uses `chapterPages`, which wants a signed request; this one does not.
+export const PAGES_QUERY = `query($mangaId: String!, $translationType: VaildTranslationTypeMangaEnumType!, $chapterString: String!, $limit: Int!) {
+  chaptersForRead(mangaId: $mangaId, translationType: $translationType, chapterString: $chapterString, limit: $limit) {
+    edges { sourceName pictureUrlHead pictureUrls }
   }
 }`;
 
@@ -164,18 +163,13 @@ export interface ChaptersData {
 export type PictureUrl = string | { url?: string | null };
 
 export interface ChapterPageEdge {
+  sourceName?: string | null;
   pictureUrlHead?: string | null;
   pictureUrls?: PictureUrl[] | null;
 }
 
 export interface PagesData {
-  chapterPages?: { edges: ChapterPageEdge[] } | null;
-}
-
-export interface SigningBootstrap {
-  epoch: number;
-  partB: string;
-  switchAt: number;
+  chaptersForRead?: { edges: ChapterPageEdge[] } | null;
 }
 
 export const SORTING_OPTIONS: SortingOption[] = [
