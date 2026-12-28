@@ -7,7 +7,7 @@ sources:
   - code: src/TempleScan/
   - code: test/unit/TempleScan.test.ts
   - ext: https://templecomic.com
-verified_at: pending
+verified_at: 816764b9
 ---
 
 ## Move to templecomic.com (2026-12-28, alpha.34)

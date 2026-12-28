@@ -60,7 +60,7 @@ const chapter = (slug: string, name: string, title: string | null = null, price 
   created_at: "2026-12-23T23:51:43.845Z",
 });
 
-test("chapters follow the API's cursor and keep their saved ids", async () => {
+void test("chapters follow the API's cursor and keep their saved ids", async () => {
   const requested: string[] = [];
   const pages = [
     {
@@ -95,7 +95,7 @@ test("chapters follow the API's cursor and keep their saved ids", async () => {
   assert.equal(chapters[0].publishDate?.toISOString(), "2026-12-23T23:51:43.845Z");
 });
 
-test("premium chapters are marked when shown", () => {
+void test("premium chapters are marked when shown", () => {
   const site = [
     chapter("chapter-112", "Chapter 112", null, 1),
     chapter("chapter-10", "Chapter 10 The end"),
@@ -116,7 +116,7 @@ test("premium chapters are marked when shown", () => {
   assert.equal(parseChapters(site, sourceManga, false).length, 2);
 });
 
-test("details come from the page as served", () => {
+void test("details come from the page as served", () => {
   const html = `
     <script type="application/ld+json">{"@type":"Organization","name":"Temple Scan"}</script>
     <script type="application/ld+json">${JSON.stringify({
@@ -145,7 +145,7 @@ test("details come from the page as served", () => {
   ]);
 });
 
-test("the featured slides keep the original cover and drop adverts", () => {
+void test("the featured slides keep the original cover and drop adverts", () => {
   const html = `<section aria-label="Featured series">
     <div class="swiper-slide"><a href="/comic/tears"><img alt="Tears" src="${resized("https://media.templecomic.com/file/covers/b.jpg")}"></a></div>
     <div class="swiper-slide"><a href="/subscriptions"><img alt="Read early" src="https://media.templecomic.com/file/promo.webp"></a></div>
@@ -174,7 +174,7 @@ test("the featured slides keep the original cover and drop adverts", () => {
   );
 });
 
-test("a latest card opens its newest free chapter", () => {
+void test("a latest card opens its newest free chapter", () => {
   const row = (id: string, number: string, premium: boolean) =>
     `<div><a href="/comic/${id}/chapter-${number}"><span>Ch<span>apter</span><span>.</span>&nbsp;<span>${number}</span></span><time datetime="2026-12-27T19:25:25.706Z"><span>7h</span></time><span>${premium ? ", premium" : ""}, Title</span></a></div>`;
   const card = (id: string, rows: string) =>
@@ -195,7 +195,7 @@ test("a latest card opens its newest free chapter", () => {
   );
 });
 
-test("search rows show the latest chapter and views", () => {
+void test("search rows show the latest chapter and views", () => {
   const series = { series_slug: "a", title: " Doberman", thumbnail: "https://x.example/a.webp" };
   assert.equal(
     toSearchResultItem({ ...series, latest: { name: "Chapter 60" }, total_views: 1_550_680 })
@@ -206,7 +206,7 @@ test("search rows show the latest chapter and views", () => {
   assert.equal(toSearchResultItem(series).title, "Doberman");
 });
 
-test("pages send a browser's headers and images only the referer", async () => {
+void test("pages send a browser's headers and images only the referer", async () => {
   const interceptor = new TempleScanInterceptor("main");
   const headersFor = async (url: string) =>
     (await interceptor.interceptRequest({ url, method: "GET" })).headers ?? {};
