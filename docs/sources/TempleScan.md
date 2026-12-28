@@ -7,7 +7,7 @@ sources:
   - code: src/TempleScan/
   - code: test/unit/TempleScan.test.ts
   - ext: https://templecomic.com
-verified_at: pending
+verified_at: 18eae710
 ---
 
 ## Move to templecomic.com (2026-12-28, alpha.34)
@@ -23,7 +23,7 @@ keep working. Checked against live pages:
 | Featured       | `section[aria-label="Featured series"] .swiper-slide`; the slide linking to `/subscriptions` is an advert |
 | Latest Updates | the `article` cards under that heading; a paid row's hidden label starts with `, premium`                 |
 | Catalog        | the `/comics` page's app data (321 series; `latest.name` is the newest chapter)                           |
-| Comic pages    | the reader page's React state, read in a WebView                                                          |
+| Comic pages    | `/api/chapter-images`, asked with the token in the reader page (below)                                    |
 
 - An early access chapter has a `price` above 0 in the API.
 - `alternateName` is an array now. It used to be one string, and an array passed to
@@ -33,7 +33,7 @@ keep working. Checked against live pages:
   The source returns the original, and puts the host before the site's own placeholder.
 - An unknown slug gets an empty chapter list with a 200 from the API, so an empty list is an error.
 
-## Home, chips and novels (2026-12-28, alpha.35)
+## Home, chips and novels (2026-12-28, alpha.36)
 
 The home page follows the site: Featured, Trending Series, One Shot, Latest Updates, New Series, Staff
 Picks and Top Picks, with a Novels row added at the end. One request for the home page serves all but
@@ -41,7 +41,7 @@ New Series and Novels.
 
 - Trending (`{"dayRes":…,"weekRes":…,"mensualRes":…}`), Top Picks (`cards`, and `shelves` listing card
   positions for each chip) and the catalog are read from the `self.__next_f.push` scripts. They used
-  to need a WebView; only comic pages do now, because the reader decrypts their addresses.
+  to need a WebView; nothing does now.
 - One Shot and Staff Picks are read from the cards under `one-shots-heading` and
   `staff-picks-heading`. Staff Picks held one title when checked.
 - `/novels` listed one title, Wild Night (novel). Novels are not in the `/comics` catalog, so search
@@ -49,6 +49,21 @@ New Series and Novels.
 - A novel uses its bare slug like a comic: `/comic/<slug>` answers 308 to `/novel/<slug>`, chapters
   included, and the chapters API serves both. Its schema.org block is a `Book`.
 - A novel chapter's text is `article.novel-prose` in the page as served.
+
+## Comic pages (2026-12-28, alpha.36)
+
+The served reader page holds `{"token":"…"}` in its app data. `/api/chapter-images?t=<token>` answers
+`{ "images": [...] }` with signed addresses. This replaced running the reader in a WebView. A page
+with no token has no pages to give, which the source reports as a possibly locked chapter.
+
+> ⚠️ `nextChapterToken` sits beside it and belongs to another chapter: match the whole key.
+
+## Search filters (2026-12-28, alpha.36)
+
+- Comics are filtered here from the catalog (`status`, `tag_series`), and a series must have every
+  chosen genre, as on the site. Some genre names in the catalog carry a trailing space.
+- `/novels` rows have no status or genres, so those filters are sent to the site:
+  `/novels?status=Dropped&tags=Romance&tags=Drama`. Filtering its rows here hid every novel.
 
 ## Headers
 
@@ -68,5 +83,5 @@ If it comes back, look at the last version that had it, alpha.33.
 
 ## Not verified here
 
-Chromium stood in for the app's WebView. The WebView reads and the image requests on a phone still
-need a check in the app.
+The six baseline tests pass live from here since alpha.36. Covers, page images, the novel reader and the
+Cloudflare prompt still need a check in the app.

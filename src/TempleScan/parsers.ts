@@ -180,6 +180,10 @@ const readAppData = (html: string): string =>
     .filter((piece) => typeof piece === "string")
     .join("");
 
+// The signed token a comic's page hands its reader to ask for the images with.
+export const parseReaderToken = (html: string): string | undefined =>
+  /"token":"([^"]+)"/.exec(readAppData(html))?.[1];
+
 // The JSON value that opens at the marker's first bracket.
 const sliceValue = <T>(data: string, marker: RegExp): T | undefined => {
   const at = data.search(marker);
@@ -225,6 +229,8 @@ export const sortSeries = (series: BrowseSeries[], sort: string | undefined): Br
         return time(b.update_chapter) - time(a.update_chapter);
       case "created":
         return time(b.created_at) - time(a.created_at);
+      case "title":
+        return a.title.trim().localeCompare(b.title.trim());
       default:
         return (b.total_views ?? 0) - (a.total_views ?? 0);
     }

@@ -4,18 +4,16 @@
 import {
   CloudflareError,
   PaperbackInterceptor,
-  type Cookie,
   type Request,
   type Response,
 } from "@paperback/types";
 
-import { DOMAIN, READ_PAGES, SITE_PAGE_SETTLE_MS } from "./models";
+import { DOMAIN } from "./models";
 
 const IMAGE_REGEX = /\/uploads\/|\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i;
 
 // The app's own user agent leaves out the Safari tokens a real browser sends, which the site refuses.
-// The same completed agent is used for every request and WebView, so a pass earned in one is accepted
-// by the other.
+// The Cloudflare check gets the same completed agent, so the pass it earns is accepted afterwards.
 const completeMobileSafariUserAgent = (userAgent: string): string => {
   if (!/\b(?:iPhone|iPad|iPod)\b/.test(userAgent) || /\bSafari\//.test(userAgent)) {
     return userAgent;
@@ -30,7 +28,7 @@ const completeMobileSafariUserAgent = (userAgent: string): string => {
 
 let userAgentPromise: Promise<string> | undefined;
 
-export const getUserAgent = (): Promise<string> =>
+const getUserAgent = (): Promise<string> =>
   (userAgentPromise ??= Application.getDefaultUserAgent().then(completeMobileSafariUserAgent));
 
 // The headers a browser sends when it opens a page, which the site checks for.
@@ -97,36 +95,4 @@ export const fetchHtml = async (url: string): Promise<string> => {
   const [response, buffer] = await Application.scheduleRequest({ url, method: "GET" });
   assertOk(url, response.status);
   return Application.arrayBufferToUTF8String(buffer);
-};
-
-// The page is run in a WebView so the reader fills in its images. A locked chapter settles with none.
-export const readPages = async (
-  html: string,
-  url: string,
-  cookies: Cookie[],
-): Promise<string[]> => {
-  const { result } = await Application.executeInWebView({
-    source: {
-      html,
-      baseUrl: url,
-      loadCSS: false,
-      loadImages: false,
-      userAgent: await getUserAgent(),
-    },
-    inject: `
-      const read = ${READ_PAGES};
-      return new Promise((resolve) => {
-        const started = Date.now();
-        const poll = () => {
-          const elapsed = Date.now() - started;
-          const pages = read(elapsed >= ${SITE_PAGE_SETTLE_MS});
-          if (pages) resolve(JSON.stringify(pages));
-          else setTimeout(poll, 250);
-        };
-        poll();
-      });
-    `,
-    storage: { cookies },
-  });
-  return JSON.parse(result as string) as string[];
 };

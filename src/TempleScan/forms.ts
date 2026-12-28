@@ -5,12 +5,12 @@ import {
   AdvancedSearchForm,
   Form,
   Section,
-  SelectRow,
+  SelectSection,
   ToggleRow,
   type SearchQuery,
 } from "@paperback/types";
 
-import { STATUS_OPTIONS, type SearchMetadata } from "./models";
+import { GENRE_OPTIONS, STATUS_OPTIONS, TYPE_OPTIONS, type SearchMetadata } from "./models";
 
 const SHOW_PAID_CHAPTERS_KEY = "templescan.showPaidChapters";
 
@@ -48,37 +48,57 @@ export class TempleScanSettingsForm extends Form {
 }
 
 export class TempleScanAdvancedSearchForm extends AdvancedSearchForm {
-  private searchMetadata: SearchMetadata;
+  private type: string[];
+  private status: string[];
+  private genres: string[];
 
   constructor(searchQuery: SearchQuery<SearchMetadata>) {
     super();
-    this.searchMetadata = searchQuery.metadata ?? {};
+    const { type, status, genres = [] } = searchQuery.metadata ?? {};
+    this.type = type ? [type] : [];
+    this.status = status ? [status] : [];
+    this.genres = [...genres];
   }
 
+  // The app crashes on a key set to undefined, so an unset filter leaves its key out.
   override getSearchQueryMetadata(): SearchMetadata {
-    return this.searchMetadata;
+    return {
+      ...(this.type[0] ? { type: this.type[0] } : {}),
+      ...(this.status[0] ? { status: this.status[0] } : {}),
+      ...(this.genres.length ? { genres: [...this.genres] } : {}),
+    };
   }
 
   override getSections() {
     return [
-      Section("status", [
-        SelectRow("status", {
-          title: "Status",
-          layout: "list",
-          value: [this.searchMetadata.status ?? ""],
-          items: STATUS_OPTIONS,
-          minItemCount: 1,
-          maxItemCount: 1,
-          onValueChange: Application.Selector(
-            this as TempleScanAdvancedSearchForm,
-            "handleStatusChange",
-          ),
-        }),
-      ]),
+      SelectSection(this, {
+        id: "type",
+        header: "Type",
+        layout: "flow",
+        value: this.type,
+        items: TYPE_OPTIONS,
+        minItemCount: 0,
+        maxItemCount: 1,
+      }),
+      SelectSection(this, {
+        id: "status",
+        header: "Status",
+        layout: "flow",
+        value: this.status,
+        items: STATUS_OPTIONS,
+        minItemCount: 0,
+        maxItemCount: 1,
+      }),
+      SelectSection(this, {
+        id: "genres",
+        header: "Genres",
+        footer: "Shows series that have every genre chosen.",
+        layout: "flow",
+        value: this.genres,
+        items: GENRE_OPTIONS,
+        minItemCount: 0,
+        maxItemCount: GENRE_OPTIONS.length,
+      }),
     ];
-  }
-
-  async handleStatusChange(value: string[]): Promise<void> {
-    this.searchMetadata.status = value[0] || undefined;
   }
 }

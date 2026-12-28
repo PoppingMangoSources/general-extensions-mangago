@@ -26,6 +26,7 @@ import { getShowPaidChapters, TempleScanAdvancedSearchForm, TempleScanSettingsFo
 import {
   DISCOVER_SECTIONS,
   DOMAIN,
+  GENRE_OPTIONS,
   PAGE_SIZE,
   PAID_CHAPTER_SUFFIX,
   SECTIONS,
@@ -36,7 +37,7 @@ import {
   type SearchMetadata,
   type SiteChapter,
 } from "./models";
-import { fetchHtml, readPages, TempleScanInterceptor } from "./network";
+import { fetchHtml, TempleScanInterceptor } from "./network";
 import {
   parseCatalog,
   parseChapters,
@@ -45,6 +46,7 @@ import {
   parseMangaDetails,
   parseNovelChapter,
   parseNovels,
+  parseReaderToken,
   parseTopPicksSections,
   parseTopPicksShelf,
   parseTrending,
@@ -71,7 +73,6 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
 
   // The comics page holds the whole catalog; it is read once per session.
   private directoryPromise?: Promise<BrowseSeries[]>;
-  private novelsPromise?: Promise<BrowseSeries[]>;
   private homeHtmlPromise?: Promise<string>;
 
   async initialise(): Promise<void> {
@@ -131,14 +132,19 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     if (chapter.chapterId.endsWith(PAID_CHAPTER_SUFFIX)) {
       throw new Error("This chapter is paid. Unlock it on the website before reading.");
     }
-    const url = `${DOMAIN}/comic/${chapter.sourceManga.mangaId}/${chapter.chapterId}`;
-    const html = await fetchHtml(url);
+    const html = await fetchHtml(
+      `${DOMAIN}/comic/${chapter.sourceManga.mangaId}/${chapter.chapterId}`,
+    );
     const novel = parseNovelChapter(html, chapter);
     if (novel) return novel;
-    const pages = await readPages(html, url, this.cookieStorageInterceptor.cookiesForUrl(url));
-    if (!pages.length) {
+    const token = parseReaderToken(html);
+    if (!token) {
       throw new Error("Temple Scan: no pages found. The chapter may be locked on the website.");
     }
+    const { images: pages } = JSON.parse(
+      await fetchHtml(`${DOMAIN}/api/chapter-images?t=${encodeURIComponent(token)}`),
+    ) as { images: string[] };
+    if (!pages.length) throw new Error("Temple Scan: the site sent no pages for this chapter.");
     return { id: chapter.chapterId, mangaId: chapter.sourceManga.mangaId, pages };
   }
 
@@ -190,16 +196,27 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     }
     const page = metadata?.page ?? 1;
     const title = query.title.trim().toLowerCase();
-    const status = query.metadata?.status;
+    const { type, status, genres: genreIds = [] } = query.metadata ?? {};
+    const genres = GENRE_OPTIONS.filter(({ id }) => genreIds.includes(id)).map(
+      (genre) => genre.title,
+    );
 
-    const [comics, novels] = await Promise.all([this.getDirectory(), this.getNovels()]);
-    const filtered = [...comics, ...novels].filter((series) => {
-      const titleMatch =
-        title.length === 0 ||
+    const [comics, novels] = await Promise.all([
+      type === "novel" ? [] : this.getDirectory(),
+      type === "comic" ? [] : this.getNovels(status, genres),
+    ]);
+    const filtered = [
+      ...comics.filter(
+        (series) =>
+          (!status || series.status === status) &&
+          genres.every((genre) => series.tag_series?.some(({ tag }) => tag.name.trim() === genre)),
+      ),
+      ...novels,
+    ].filter(
+      (series) =>
         series.title.toLowerCase().includes(title) ||
-        (series.alternative_names ?? "").toLowerCase().includes(title);
-      return titleMatch && (!status || series.status === status);
-    });
+        (series.alternative_names ?? "").toLowerCase().includes(title),
+    );
 
     const sorted = sortSeries(filtered, sortingOption?.id);
 
@@ -235,14 +252,15 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     return this.directoryPromise;
   }
 
-  private getNovels(): Promise<BrowseSeries[]> {
-    this.novelsPromise ??= fetchHtml(`${DOMAIN}/novels`)
-      .then(parseNovels)
-      .catch((error: unknown) => {
-        this.novelsPromise = undefined;
-        throw error;
-      });
-    return this.novelsPromise;
+  // The list leaves out each novel's status and genres, so the site filters it.
+  private async getNovels(status?: string, genres: string[] = []): Promise<BrowseSeries[]> {
+    const params = [
+      ...(status ? [`status=${status}`] : []),
+      ...genres.map((genre) => `tags=${encodeURIComponent(genre)}`),
+    ];
+    return parseNovels(
+      await fetchHtml(`${DOMAIN}/novels${params.length ? "?" : ""}${params.join("&")}`),
+    );
   }
 
   private async getNewSeriesSection(

@@ -14,10 +14,14 @@ import {
   type SourceManga,
 } from "@paperback/types";
 
+import { unsafeIds } from "./helpers/ids";
+
 const SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 const application = {
   getState: (_key: string): unknown => undefined,
+  SelectorRegistry: { registerSelector: () => undefined, selector: () => undefined },
+  Selector: (_base: object, name: string) => name,
   getDefaultUserAgent: async () => SAFARI,
   // The device takes only strings here, so an array of names has to fail the test too.
   decodeHTMLEntities: (value: string) => value.replaceAll("&amp;", "&"),
@@ -41,6 +45,7 @@ const hook = registerHooks({
     return nextLoad(url, context);
   },
 });
+const { TempleScanAdvancedSearchForm } = await import("../../src/TempleScan/forms");
 const { TempleScan } = await import("../../src/TempleScan/main");
 const { TempleScanInterceptor } = await import("../../src/TempleScan/network");
 const { DISCOVER_SECTIONS } = await import("../../src/TempleScan/models");
@@ -410,4 +415,102 @@ void test("a novel is marked as one and its chapter is served as XHTML", () => {
     },
   );
   assert.equal(parseNovelChapter("<main></main>", novelChapter), undefined);
+});
+
+const serve = (answers: Record<string, string>): string[] => {
+  const urls: string[] = [];
+  application.scheduleRequest = async ({ url }) => {
+    urls.push(url);
+    const body = answers[url];
+    const buffer = new TextEncoder().encode(body ?? "").buffer;
+    return [
+      { url, status: body === undefined ? 404 : 200, headers: {}, cookies: [] } as Response,
+      buffer as ArrayBuffer,
+    ];
+  };
+  return urls;
+};
+
+void test("a comic's pages are asked for with the token its page holds", async () => {
+  const comicChapter: Chapter = {
+    chapterId: "chapter-60",
+    sourceManga: { mangaId: "evil-husband", mangaInfo: {} } as SourceManga,
+    langCode: "en",
+    chapNum: 60,
+  };
+  const page = "https://templecomic.com/comic/evil-husband/chapter-60";
+  const image = "https://media.templecomic.com/file/uploads/1.jpg?e=1&s=x";
+  serve({
+    [page]: appPage(`94:[{"nextChapterToken":"no"}]\n95:["$","$L9d",null,{"token":"ab+/="}]\n`),
+    "https://templecomic.com/api/chapter-images?t=ab%2B%2F%3D": JSON.stringify({ images: [image] }),
+  });
+  assert.deepEqual(await TempleScan.getChapterDetails(comicChapter), {
+    id: "chapter-60",
+    mangaId: "evil-husband",
+    pages: [image],
+  });
+
+  serve({ [page]: appPage("94:[]\n") });
+  await assert.rejects(TempleScan.getChapterDetails(comicChapter), /may be locked/);
+});
+
+void test("search filters comics itself and has the site filter novels", async () => {
+  const thumbnail = "https://media.templecomic.com/file/covers/a.webp";
+  const comic = (slug: string, status: string, genres: string[]) => ({
+    title: ` ${slug.toUpperCase()}`,
+    series_slug: slug,
+    series_type: "Comic",
+    thumbnail,
+    status,
+    tag_series: genres.map((name) => ({ tag: { name } })),
+  });
+  const catalog = appPage(
+    `13:["$","$L77",null,{"_d":${JSON.stringify([
+      comic("b", "Dropped", ["Romance", "Original novel "]),
+      comic("a", "Dropped", ["Original novel ", "Romance", "Drama"]),
+      comic("c", "Ongoing", ["Romance", "Original novel "]),
+      comic("d", "Dropped", ["Romance"]),
+    ])}}]\n`,
+  );
+  const novels = appPage(
+    `7c:["$","$L83",null,{"series":${JSON.stringify([
+      { title: "N", series_slug: "n", series_type: "Novel", thumbnail, Chapter: [] },
+    ])}}]\n`,
+  );
+  const filtered =
+    "https://templecomic.com/novels?status=Dropped&tags=Original%20novel&tags=Romance";
+  const urls = serve({ "https://templecomic.com/comics": catalog, [filtered]: novels });
+  const search = async (type?: string) =>
+    (
+      await TempleScan.getSearchResults(
+        {
+          title: "",
+          metadata: {
+            status: "Dropped",
+            genres: ["romance", "original-novel"],
+            ...(type ? { type } : {}),
+          },
+        },
+        undefined,
+        { id: "title", label: "Title A-Z" },
+      )
+    ).items.map(({ mangaId }) => mangaId);
+  assert.deepEqual(await search(), ["a", "b", "n"]);
+  assert.deepEqual(await search("comic"), ["a", "b"]);
+  urls.length = 0;
+  assert.deepEqual(await search("novel"), ["n"]);
+  assert.deepEqual(urls, [filtered]);
+});
+
+void test("the search form keeps ids the app accepts and leaves unset filters out", () => {
+  const genres = ["age-gap", "+18"];
+  const form = new TempleScanAdvancedSearchForm({ title: "", metadata: { genres } });
+  assert.deepEqual(unsafeIds(form.getSections()), []);
+  assert.deepEqual(form.getSearchQueryMetadata(), { genres });
+  assert.deepEqual(
+    Object.keys(
+      new TempleScanAdvancedSearchForm({ title: "", metadata: {} }).getSearchQueryMetadata(),
+    ),
+    [],
+  );
 });

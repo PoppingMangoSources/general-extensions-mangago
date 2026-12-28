@@ -21,6 +21,7 @@ export interface BrowseSeries {
   series_type?: string | null;
   status?: string | null;
   latest?: { name?: string | null } | null;
+  tag_series?: { tag: { name: string } }[];
   update_chapter?: string | null;
   created_at?: string | null;
   total_views?: number;
@@ -68,6 +69,8 @@ export type TrendingRange = "day" | "week" | "month";
 
 export interface SearchMetadata extends JSONObject {
   status?: string;
+  type?: string;
+  genres?: string[];
   trending?: TrendingRange;
   topPicks?: string;
 }
@@ -83,16 +86,65 @@ export const SORTING_OPTIONS: SortingOption[] = [
   { id: "views", label: "Most Viewed" },
   { id: "updated", label: "Recently Updated" },
   { id: "created", label: "Newest" },
+  { id: "title", label: "Title A-Z" },
 ];
 
 export const STATUS_OPTIONS = [
-  { id: "", title: "All" },
   { id: "Ongoing", title: "Ongoing" },
   { id: "Hiatus", title: "Hiatus" },
   { id: "Completed", title: "Completed" },
   { id: "Canceled", title: "Canceled" },
   { id: "Dropped", title: "Dropped" },
 ];
+
+export const TYPE_OPTIONS = [
+  { id: "comic", title: "Comics" },
+  { id: "novel", title: "Novels" },
+];
+
+// The site's own names, which it matches exactly.
+export const GENRE_OPTIONS = [
+  "+18",
+  "Action",
+  "Adventure",
+  "Age Gap",
+  "Apocalypse",
+  "Arranged Marriage",
+  "Boys Love",
+  "Childhood Friends",
+  "Comedy",
+  "Contract Relationship",
+  "Difference in status",
+  "Drama",
+  "Ecchi",
+  "Fantasia",
+  "Girls Love",
+  "Harem",
+  "Historical",
+  "Horror",
+  "Isekai",
+  "Josei",
+  "Love Triangle",
+  "Mafia",
+  "Military",
+  "Mystery",
+  "Office Romance",
+  "Original novel",
+  "Psychological",
+  "Regression",
+  "Reincarnation",
+  "Revenge",
+  "Romance",
+  "Royalty",
+  "School Life",
+  "Seinen",
+  "Serial",
+  "Shoujo",
+  "Slice of Life",
+  "Supernatural",
+  "Thriller",
+  "Tragedy",
+].map((title) => ({ id: title.toLowerCase().replaceAll(" ", "-"), title }));
 
 export const SECTIONS = {
   FEATURED: "featured",
@@ -115,44 +167,3 @@ export const DISCOVER_SECTIONS: DiscoverSection[] = [
   { id: SECTIONS.TOP_PICKS, title: "Top Picks", type: DiscoverSectionType.genres },
   { id: SECTIONS.NOVELS, title: "Novels", type: DiscoverSectionType.simpleCarousel },
 ];
-
-// How long the reader may go without page images before the chapter is taken to have none, as a
-// locked one does.
-export const SITE_PAGE_SETTLE_MS = 10_000;
-
-// The reader decrypts its image addresses in the page, so they are read from its React state, found
-// by their shape.
-export const READ_PAGES = `(settled) => {
-  const isPages = (v) =>
-    Array.isArray(v) && v.length > 0 && typeof v[0] === "string" && v[0].includes("/uploads/");
-  const find = () => {
-    // The shallowest depth each object was searched at; a deeper first visit must not hide it.
-    const seen = new Map();
-    const search = (value, depth) => {
-      if (value === null || typeof value !== "object" || value.$$typeof || seen.get(value) <= depth) return null;
-      seen.set(value, depth);
-      if (isPages(value)) return value;
-      // Long arrays are data of another shape; short ones include React's [value, deps] memo pairs.
-      if (depth >= 2 || (Array.isArray(value) && value.length > 4)) return null;
-      for (const child of Object.values(value)) {
-        const found = search(child, depth + 1);
-        if (found) return found;
-      }
-      return null;
-    };
-    for (const element of document.querySelectorAll("body *")) {
-      const fiberKey = Object.keys(element).find((k) => k.startsWith("__reactFiber$"));
-      let fiber = fiberKey && element[fiberKey];
-      for (let level = 0; fiber && level < 6; level++, fiber = fiber.return) {
-        let found = search(fiber.memoizedProps, 0);
-        for (let hook = fiber.memoizedState; !found && hook; hook = hook.next) {
-          found = search(hook.memoizedState, 0);
-        }
-        if (found) return found;
-      }
-    }
-    return null;
-  };
-  const pages = find();
-  return pages || (settled ? [] : null);
-}`;
