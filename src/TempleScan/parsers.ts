@@ -11,6 +11,7 @@ import {
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 
+import { formatCount, formatListingSubtitle } from "../utils/listings";
 import {
   DOMAIN,
   PAID_CHAPTER_SUFFIX,
@@ -48,24 +49,25 @@ const cleanDescription = (raw: string): string => {
   return stripHtml(text);
 };
 
-const formatCount = (count: number): string => {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
-  return count.toString();
-};
-
 const statusLabel = (status?: string | null): string | undefined => {
   if (!status) return undefined;
   return status === "Canceled" || status === "Dropped" ? "Cancelled" : status;
 };
 
-// The details page renders its data, so it is read from the page as served: the schema.org block,
-// the synopsis, and the catalog entry, the only place the status lives.
-export const parseMangaDetails = (
-  html: string,
-  mangaId: string,
-  entry: BrowseSeries | undefined,
-): SourceManga => {
+// The site serves covers through its resizer, which takes the original's address.
+const originalImage = (src: string | undefined): string => {
+  const resized = /^\/_next\/image\?url=([^&]+)/.exec(src ?? "")?.[1];
+  const original = resized ? decodeURIComponent(resized) : (src ?? "");
+  return original.startsWith("/") ? `${DOMAIN}${original}` : original;
+};
+
+const parseNumber = (name: string | null | undefined): number | undefined => {
+  const match = /\d+(?:\.\d+)?/.exec(name ?? "");
+  return match ? parseFloat(match[0]) : undefined;
+};
+
+// The page as served holds everything here: the schema.org block, the synopsis and the info list.
+export const parseMangaDetails = (html: string, mangaId: string): SourceManga => {
   const $ = cheerio.load(html);
   const series = $('script[type="application/ld+json"]')
     .toArray()
@@ -78,20 +80,21 @@ export const parseMangaDetails = (
         return [];
       }
     })[0];
-  const synopsisElement = $("#series-synopsis-text");
+  const synopsisElement = $('[id^="series-synopsis"]').first();
   const paragraphs = synopsisElement
     .find("p")
     .toArray()
     .map((element) => $(element).text().trim());
   const synopsis = paragraphs.length ? paragraphs.join("\n\n") : synopsisElement.text().trim();
 
-  const genres = series?.genre ?? [];
-  const adult = genres.some((genre) => genre.toLowerCase() === "+18");
+  // The schema.org block leaves out the +18 genre the page shows.
+  const adult = $('a[href^="/comics?tags="]')
+    .toArray()
+    .some((element) => $(element).text().trim() === "+18");
   const tagTitles = [
-    entry?.badge ?? "",
-    adult ? "Adult" : "",
-    ...genres.filter((genre) => genre.toLowerCase() !== "+18"),
-  ].filter(Boolean);
+    ...(adult ? ["Adult"] : []),
+    ...(series?.genre ?? []).filter((genre) => genre !== "+18"),
+  ];
   const seen = new Set<string>();
   const tags: Tag[] = tagTitles.flatMap((title) => {
     const id = sanitizeId(title);
@@ -99,17 +102,24 @@ export const parseMangaDetails = (
     seen.add(id);
     return [{ id, title }];
   });
-  const alternateName = series?.alternateName || entry?.alternative_names;
+  const status = $("dl dt")
+    .filter((_, element) => $(element).text().trim() === "Status")
+    .first()
+    .next()
+    .text()
+    .trim();
 
   return {
     mangaId,
     mangaInfo: {
-      primaryTitle: Application.decodeHTMLEntities(series?.name || entry?.title || mangaId),
-      secondaryTitles: alternateName ? [Application.decodeHTMLEntities(alternateName)] : [],
-      thumbnailUrl: series?.image || entry?.thumbnail || "",
+      primaryTitle: Application.decodeHTMLEntities(series?.name || mangaId),
+      secondaryTitles: [series?.alternateName ?? []]
+        .flat()
+        .map((name) => Application.decodeHTMLEntities(name)),
+      thumbnailUrl: series?.image ?? "",
       synopsis: cleanDescription(synopsis || series?.description || ""),
       author: series?.author?.name ? Application.decodeHTMLEntities(series.author.name) : undefined,
-      status: statusLabel(entry?.status),
+      status: statusLabel(status),
       contentRating: ContentRating.ADULT,
       // The site publishes only manhwa.
       isWebtoon: true,
@@ -119,17 +129,11 @@ export const parseMangaDetails = (
   };
 };
 
-const chapterNumber = (chapter: SiteChapter): number => {
-  const match = (chapter.name ?? "").match(/(\d+(?:\.\d+)?)/);
-  return match ? parseFloat(match[1]) : 0;
-};
-
 const chapterTitle = (chapter: SiteChapter): string => {
-  const title = (
-    chapter.title?.trim() ||
-    (chapter.name ?? "").replace(/^chapter\s+\d+(?:\.\d+)?(?:\s*[-:]\s*)?/i, "").trim()
-  ).trim();
-  return chapter.premium ? (title ? `${title} (LOCKED)` : "(LOCKED)") : title;
+  const title =
+    chapter.chapter_title?.trim() ||
+    chapter.chapter_name.replace(/^(?:chapter\s+)?\d+(?:\.\d+)?(?:\s*[-:]\s*)?/i, "").trim();
+  return chapter.price > 0 ? `${title} (LOCKED)`.trim() : title;
 };
 
 export const parseChapters = (
@@ -138,15 +142,15 @@ export const parseChapters = (
   showPaidChapters: boolean,
 ): Chapter[] =>
   chapters
-    .filter((chapter) => chapter.slug && (showPaidChapters || !chapter.premium))
+    .filter((chapter) => showPaidChapters || chapter.price === 0)
     .map((chapter) => ({
-      chapterId: `${chapter.slug}${chapter.premium ? PAID_CHAPTER_SUFFIX : ""}`,
+      chapterId: `${chapter.chapter_slug}${chapter.price > 0 ? PAID_CHAPTER_SUFFIX : ""}`,
       sourceManga,
       langCode: "en",
-      chapNum: chapterNumber(chapter),
+      chapNum: parseNumber(chapter.chapter_name) ?? 0,
       title: chapterTitle(chapter),
       volume: 0,
-      publishDate: chapter.createdAt ? new Date(chapter.createdAt) : undefined,
+      publishDate: new Date(chapter.created_at),
     }));
 
 const time = (value: string | null | undefined): number => {
@@ -169,22 +173,19 @@ export const sortSeries = (series: BrowseSeries[], sort: string | undefined): Br
 export const toCarouselItem = (series: BrowseSeries): DiscoverSectionItem => ({
   type: "simpleCarouselItem",
   mangaId: series.series_slug,
-  title: series.title,
+  title: series.title.trim(),
   imageUrl: series.thumbnail ?? "",
-  subtitle: series.badge ?? undefined,
+  subtitle: formatListingSubtitle({ chapter: parseNumber(series.latest?.name) }),
   contentRating: ContentRating.ADULT,
 });
 
-// The site renames some fields with every update; a homepage entry's title and slug are found by
+// The site renames some fields with every update; a trending entry's title and slug are found by
 // their values among the fields it leaves alone.
 const UNRENAMED_FIELDS = new Set([
   "id",
-  "description",
   "thumbnail",
   "badge",
-  "protagonist",
-  "banner",
-  "total_views",
+  "series_type",
   "day_views",
   "week_views",
   "month_views",
@@ -214,20 +215,27 @@ const toHomeEntries = (
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
-// The hero carousel shows each series' cut-out character art, as the site's does.
-export const toFeaturedItems = (value: unknown): DiscoverSectionItem[] =>
-  toHomeEntries(value).map(({ slug, title, fields }) => {
-    const views = typeof fields.total_views === "number" ? fields.total_views : 0;
-    return {
-      type: "featuredCarouselItem",
-      mangaId: slug,
-      title,
-      imageUrl: text(fields.protagonist) ?? text(fields.banner) ?? text(fields.thumbnail) ?? "",
-      summary: cleanDescription(text(fields.description) ?? "") || undefined,
-      infoItems: views ? [{ symbol: "eye.fill", text: formatCount(views) }] : undefined,
-      contentRating: ContentRating.ADULT,
-    };
-  });
+// The site's hero carousel, less its adverts. The catalog adds the views the slides leave out.
+export const parseFeatured = (html: string, directory: BrowseSeries[]): DiscoverSectionItem[] => {
+  const $ = cheerio.load(html);
+  return $('section[aria-label="Featured series"] .swiper-slide a[href^="/comic/"]')
+    .toArray()
+    .map((link) => {
+      const mangaId = ($(link).attr("href") ?? "").split("/")[2];
+      const image = $(link).find("img").first();
+      const views = formatCount(
+        directory.find((series) => series.series_slug === mangaId)?.total_views,
+      );
+      return {
+        type: "featuredCarouselItem",
+        mangaId,
+        title: image.attr("alt") ?? mangaId,
+        imageUrl: originalImage(image.attr("src")),
+        infoItems: views ? [{ symbol: "eye.fill", text: views }] : undefined,
+        contentRating: ContentRating.ADULT,
+      };
+    });
+};
 
 // The homepage's Latest updates cards list each series' newest chapters, newest first. A card opens
 // its newest free chapter, and a series with only paid chapters there is left out.
@@ -243,19 +251,11 @@ export const parseLatestUpdates = (html: string): DiscoverSectionItem[] => {
       const card = $(link).closest("article");
       const mangaId = ($(link).attr("href") ?? "").split("/")[2];
       const row = card
-        .find('li a[href^="/comic/"]')
+        .find("a:has(time)")
         .toArray()
-        .find(
-          (element) =>
-            !$(element)
-              .find(".sr-only")
-              .toArray()
-              .some((marker) => $(marker).text().trim().toLowerCase() === "premium"),
-        );
+        .find((element) => !/^, premium\b/.test($(element).children().last().text()));
       const chapterId = row ? ($(row).attr("href") ?? "").split("/")[3] : undefined;
       if (!mangaId || !row || !chapterId) return [];
-      const label = $(row).find(".truncate").clone();
-      label.find(".sr-only").remove();
       const date = new Date($(row).find("time").attr("datetime") ?? "");
       return [
         {
@@ -263,8 +263,10 @@ export const parseLatestUpdates = (html: string): DiscoverSectionItem[] => {
           mangaId,
           chapterId,
           title: Application.decodeHTMLEntities($(link).text().trim()),
-          subtitle: Application.decodeHTMLEntities(label.text().trim()) || undefined,
-          imageUrl: card.find("img").first().attr("src") ?? "",
+          subtitle: formatListingSubtitle({
+            chapter: parseNumber($(row).children().first().text()),
+          }),
+          imageUrl: originalImage(card.find("img").first().attr("src")),
           publishDate: isNaN(date.getTime()) ? undefined : date,
           contentRating: ContentRating.ADULT,
         },
@@ -298,8 +300,11 @@ export const toTrendingItems = (value: unknown, range: TrendingRange): SearchRes
 
 export const toSearchResultItem = (series: BrowseSeries): SearchResultItem => ({
   mangaId: series.series_slug,
-  title: series.title,
+  title: series.title.trim(),
   imageUrl: series.thumbnail ?? "",
-  subtitle: series.total_views ? `${formatCount(series.total_views)} views` : undefined,
+  subtitle: formatListingSubtitle({
+    chapter: parseNumber(series.latest?.name),
+    views: series.total_views || undefined,
+  }),
   contentRating: ContentRating.ADULT,
 });

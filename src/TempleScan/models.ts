@@ -8,7 +8,7 @@ import {
   type SortingOption,
 } from "@paperback/types";
 
-export const DOMAIN = "https://templetoons.com";
+export const DOMAIN = "https://templecomic.com";
 export const PAID_CHAPTER_SUFFIX = "#paid";
 
 export const PAGE_SIZE = 20;
@@ -18,20 +18,25 @@ export interface BrowseSeries {
   title: string;
   alternative_names?: string | null;
   thumbnail?: string | null;
-  badge?: string | null;
   status?: string | null;
+  latest?: { name?: string | null } | null;
   update_chapter?: string | null;
   created_at?: string | null;
   total_views?: number;
 }
 
-// A chapter as the series page's app holds it.
+// A chapter costs a price while it is early access.
 export interface SiteChapter {
-  slug: string;
-  name?: string | null;
-  title?: string | null;
-  premium?: boolean | null;
-  createdAt?: number | null;
+  chapter_slug: string;
+  chapter_name: string;
+  chapter_title?: string | null;
+  price: number;
+  created_at: string;
+}
+
+export interface ChaptersResponse {
+  data: SiteChapter[];
+  pagination: { nextCursor?: string | null };
 }
 
 // The schema.org block the series page embeds.
@@ -41,7 +46,7 @@ export interface ComicSeriesLd {
   description?: string | null;
   image?: string | null;
   author?: { name?: string | null } | null;
-  alternateName?: string | null;
+  alternateName?: string[] | string | null;
   genre?: string[] | null;
 }
 
@@ -90,26 +95,21 @@ export const DISCOVER_SECTIONS: DiscoverSection[] = [
   { id: SECTIONS.NEW_SERIES, title: "New Series", type: DiscoverSectionType.simpleCarousel },
 ];
 
-// The site keeps its data in its app rather than in a stable payload, so a page is loaded in a
+// Data the site keeps in its app rather than in the page it serves, so the page is loaded in a
 // WebView and the data is read from the app's React state, found by its shape.
-export type SitePageKind = "catalog" | "chapters" | "pages" | "featured" | "trending";
+export type SitePageKind = "catalog" | "pages" | "trending";
 
 // How long the app is given to fill in its state, and how long a reader page may go without page
 // images before it is taken to have none, as a locked chapter does.
 export const SITE_PAGE_TIMEOUT_MS = 30_000;
 export const SITE_PAGE_SETTLE_MS = 10_000;
 
-// How long the site's own check is given to pass without a tap.
-export const CHALLENGE_TIMEOUT_MS = 30_000;
-
-export const READ_SITE_PAGE = `(kinds, settled) => {
+export const READ_SITE_PAGE = `(kind, settled) => {
   const isObjects = (v, ...keys) =>
     Array.isArray(v) && v.length > 0 && v[0] !== null && typeof v[0] === "object" && keys.every((k) => k in v[0]);
   const shapes = {
     catalog: (v) => isObjects(v, "series_slug", "title", "total_views"),
-    chapters: (v) => isObjects(v, "slug", "createdAt"),
     pages: (v) => Array.isArray(v) && v.length > 0 && typeof v[0] === "string" && v[0].includes("/uploads/"),
-    featured: (v) => isObjects(v, "protagonist", "banner"),
     trending: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && "dayRes" in v && "weekRes" in v,
   };
   const find = (matches) => {
@@ -140,10 +140,6 @@ export const READ_SITE_PAGE = `(kinds, settled) => {
     }
     return null;
   };
-  const data = {};
-  for (const kind of kinds) {
-    const found = find(shapes[kind]);
-    if (found) data[kind] = found;
-  }
-  return kinds.every((kind) => kind in data) || settled ? { data } : null;
+  const data = find(shapes[kind]);
+  return data || settled ? { data } : null;
 }`;

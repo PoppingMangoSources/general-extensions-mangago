@@ -10,7 +10,6 @@ import {
 } from "@paperback/types";
 
 import {
-  CHALLENGE_TIMEOUT_MS,
   DOMAIN,
   READ_SITE_PAGE,
   SITE_PAGE_SETTLE_MS,
@@ -18,13 +17,11 @@ import {
   type SitePageKind,
 } from "./models";
 
-const CHALLENGE_PAGE_REGEX = /\/app\/challenge\/page-[\w-]+\.js/;
-
 const IMAGE_REGEX = /\/uploads\/|\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i;
 
-// The app's own user agent leaves out the Safari tokens a real browser sends, and the site answers
-// it with its check page. The same completed agent is used for every request and WebView, so a pass
-// earned in one is accepted by the other.
+// The app's own user agent leaves out the Safari tokens a real browser sends, which the site refuses.
+// The same completed agent is used for every request and WebView, so a pass earned in one is accepted
+// by the other.
 const completeMobileSafariUserAgent = (userAgent: string): string => {
   if (!/\b(?:iPhone|iPad|iPod)\b/.test(userAgent) || /\bSafari\//.test(userAgent)) {
     return userAgent;
@@ -57,24 +54,19 @@ export class TempleScanInterceptor extends PaperbackInterceptor {
     // Some covers live on third-party hosts whose hotlink protection swaps in
     // a placeholder when a foreign referer is attached; only claim the site
     // as referer on its own hosts. Cloudflare blocks requests that carry an
-    // Origin header, so never send one.
-    const firstParty = /^https:\/\/(?:[a-z0-9-]+\.)*templetoons\.com\//i.test(request.url);
-    const isImage = IMAGE_REGEX.test(request.url);
+    // Origin header, so never send one. The image host refuses a browser's image
+    // headers from a client that is not one, so images carry only the referer.
+    const firstParty = /^https:\/\/(?:[a-z0-9-]+\.)*temple(?:comic|toons)\.com\//i.test(
+      request.url,
+    );
 
     return {
       ...request,
       headers: {
         ...request.headers,
         ...(firstParty ? { referer: `${DOMAIN}/` } : {}),
-        // The image host checks for the headers a browser sends with an image load.
-        ...(!isImage && /^https:\/\/templetoons\.com\//i.test(request.url) ? DOCUMENT_HEADERS : {}),
-        ...(isImage
-          ? {
-              accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-              "sec-fetch-site": "same-site",
-              "sec-fetch-mode": "no-cors",
-              "sec-fetch-dest": "image",
-            }
+        ...(!IMAGE_REGEX.test(request.url) && request.url.startsWith(`${DOMAIN}/`)
+          ? DOCUMENT_HEADERS
           : {}),
         "user-agent": await getUserAgent(),
       },
@@ -107,87 +99,21 @@ const assertOk = (url: string, status: number): void => {
   }
 };
 
-// The site serves its own Turnstile check in place of a page, with a 200, until a browser passes it.
-export const isChallengePage = (html: string): boolean => CHALLENGE_PAGE_REGEX.test(html);
-
-// The check page runs Turnstile, which passes on its own in a browser, then posts the result to the
-// site, which sets its pass cookie and moves on. The first same-origin post that succeeds is taken
-// as the pass, and the page is held there so the WebView can hand back the cookie.
-const CHALLENGE_BOOTSTRAP = `(function () {
-  var done;
-  window.__templePass = new Promise(function (resolve) { done = resolve; });
-  setTimeout(function () { done(false); }, ${CHALLENGE_TIMEOUT_MS});
-  var sameOrigin = function (url) {
-    try { return new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
-  };
-  var fetch = window.fetch;
-  window.fetch = function (input, init) {
-    var method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
-    var url = typeof input === "string" ? input : input && input.url;
-    var request = fetch.apply(this, arguments);
-    if (method === "GET" || !sameOrigin(url)) return request;
-    return request.then(function (response) {
-      if (!response.ok) return response;
-      done(true);
-      return new Promise(function () {});
-    });
-  };
-  var open = XMLHttpRequest.prototype.open;
-  var send = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.open = function (method, url) {
-    this.__method = String(method).toUpperCase();
-    this.__url = url;
-    return open.apply(this, arguments);
-  };
-  XMLHttpRequest.prototype.send = function () {
-    var xhr = this;
-    if (xhr.__method !== "GET" && sameOrigin(xhr.__url)) {
-      xhr.addEventListener("load", function () {
-        if (xhr.status >= 200 && xhr.status < 300) done(true);
-      });
-    }
-    return send.apply(this, arguments);
-  };
-})();`;
-
-// Resolves the cookies of a passed check, or undefined when it did not pass on its own.
-export const passChallenge = async (
-  html: string,
-  url: string,
-  cookies: Cookie[],
-): Promise<Cookie[] | undefined> => {
-  const bootstrap = `<script>${CHALLENGE_BOOTSTRAP}</script>`;
-  const { result, storage } = await Application.executeInWebView({
-    source: {
-      html: /<head[^>]*>/i.test(html)
-        ? html.replace(/<head[^>]*>/i, (head) => `${head}${bootstrap}`)
-        : `${bootstrap}${html}`,
-      baseUrl: url,
-      loadCSS: true,
-      loadImages: false,
-      userAgent: await getUserAgent(),
-    },
-    inject: "return window.__templePass;",
-    storage: { cookies },
-  });
-  return result === true ? storage.cookies : undefined;
-};
-
 export const fetchHtml = async (url: string): Promise<string> => {
   const [response, buffer] = await Application.scheduleRequest({ url, method: "GET" });
   assertOk(url, response.status);
   return Application.arrayBufferToUTF8String(buffer);
 };
 
-// The page is run in a WebView so the site's app hydrates and its state can be read. A kind the page
-// does not hold is missing from the result once the page settles, as a locked chapter's images are.
+// The page is run in a WebView so the site's app hydrates and its state can be read. The result is
+// null when the page settles without the data, as a locked chapter does.
 export const readSitePage = async (
   html: string,
   url: string,
-  kinds: SitePageKind[],
+  kind: SitePageKind,
   cookies: Cookie[],
-  settles = false,
-): Promise<Partial<Record<SitePageKind, unknown>>> => {
+  settles: boolean,
+): Promise<unknown> => {
   const { result } = await Application.executeInWebView({
     source: {
       html,
@@ -203,7 +129,7 @@ export const readSitePage = async (
         const started = Date.now();
         const poll = () => {
           const elapsed = Date.now() - started;
-          const page = read(${JSON.stringify(kinds)}, ${settles} && elapsed >= ${SITE_PAGE_SETTLE_MS});
+          const page = read(${JSON.stringify(kind)}, ${settles} && elapsed >= ${SITE_PAGE_SETTLE_MS});
           if (page) resolve(JSON.stringify(page.data));
           else if (elapsed >= ${SITE_PAGE_TIMEOUT_MS}) resolve(null);
           else setTimeout(poll, 250);
@@ -217,7 +143,7 @@ export const readSitePage = async (
     throw new Error(`Temple Scan: the page did not load its data in time: ${url}`);
   }
   try {
-    return JSON.parse(result) as Partial<Record<SitePageKind, unknown>>;
+    return JSON.parse(result) as unknown;
   } catch (error) {
     throw new Error(`Temple Scan: could not read the page data for ${url}`, { cause: error });
   }

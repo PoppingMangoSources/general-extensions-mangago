@@ -1,0 +1,224 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright © 2026 Inkdex */
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+import { ContentRating, type Request, type Response, type SourceManga } from "@paperback/types";
+
+const SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const application = {
+  getState: (_key: string): unknown => undefined,
+  getDefaultUserAgent: async () => SAFARI,
+  // The device takes only strings here, so an array of names has to fail the test too.
+  decodeHTMLEntities: (value: string) => value.replaceAll("&amp;", "&"),
+  arrayBufferToUTF8String: (data: ArrayBuffer) => new TextDecoder().decode(data),
+  scheduleRequest: async (_request: Request): Promise<[Response, ArrayBuffer]> => {
+    throw new Error("Unexpected network request");
+  },
+};
+Object.defineProperty(globalThis, "Application", { configurable: true, value: application });
+const hook = registerHooks({
+  load(url, context, nextLoad) {
+    if (url.includes("/src/TempleScan/") && url.endsWith(".ts"))
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: Reflect.apply(stripTypeScriptTypes, undefined, [
+          readFileSync(new URL(url), "utf8"),
+          { mode: "transform", sourceUrl: url },
+        ]),
+      };
+    return nextLoad(url, context);
+  },
+});
+const { TempleScan } = await import("../../src/TempleScan/main");
+const { TempleScanInterceptor } = await import("../../src/TempleScan/network");
+const { parseChapters, parseFeatured, parseLatestUpdates, parseMangaDetails, toSearchResultItem } =
+  await import("../../src/TempleScan/parsers");
+hook.deregister();
+
+const sourceManga: SourceManga = {
+  mangaId: "high-society",
+  mangaInfo: {
+    primaryTitle: "High Society",
+    secondaryTitles: [],
+    thumbnailUrl: "https://media.templecomic.com/file/covers/a.webp",
+    synopsis: "",
+    contentRating: ContentRating.ADULT,
+  },
+};
+const resized = (url: string) => `/_next/image?url=${encodeURIComponent(url)}&amp;w=3840&amp;q=75`;
+const chapter = (slug: string, name: string, title: string | null = null, price = 0) => ({
+  chapter_slug: slug,
+  chapter_name: name,
+  chapter_title: title,
+  price,
+  created_at: "2026-12-23T23:51:43.845Z",
+});
+
+test("chapters follow the API's cursor and keep their saved ids", async () => {
+  const requested: string[] = [];
+  const pages = [
+    {
+      data: [chapter("chapter-112", "Chapter 112", null, 1), chapter("chapter-111", "Chapter 111")],
+      pagination: { nextCursor: "111", hasMore: true },
+    },
+    {
+      data: [chapter("69405-chapter-1", "chapter 1", "End Of Season 1")],
+      pagination: { nextCursor: null, hasMore: false },
+    },
+  ];
+  application.scheduleRequest = async (request) => {
+    const body = JSON.stringify(pages[requested.length]);
+    requested.push(request.url);
+    return [
+      { url: request.url, status: 200, headers: {}, cookies: [] },
+      new TextEncoder().encode(body).buffer,
+    ];
+  };
+  const chapters = await TempleScan.getChapters(sourceManga);
+  assert.deepEqual(requested, [
+    "https://templecomic.com/api/comic/high-society/chapters?take=200&direction=desc",
+    "https://templecomic.com/api/comic/high-society/chapters?take=200&direction=desc&cursor=111",
+  ]);
+  assert.deepEqual(
+    chapters.map(({ chapterId, chapNum, title }) => [chapterId, chapNum, title]),
+    [
+      ["chapter-111", 111, ""],
+      ["69405-chapter-1", 1, "End Of Season 1"],
+    ],
+  );
+  assert.equal(chapters[0].publishDate?.toISOString(), "2026-12-23T23:51:43.845Z");
+});
+
+test("premium chapters are marked when shown", () => {
+  const site = [
+    chapter("chapter-112", "Chapter 112", null, 1),
+    chapter("chapter-10", "Chapter 10 The end"),
+    chapter("chapter-56-5", "56.5"),
+  ];
+  assert.deepEqual(
+    parseChapters(site, sourceManga, true).map(({ chapterId, chapNum, title }) => [
+      chapterId,
+      chapNum,
+      title,
+    ]),
+    [
+      ["chapter-112#paid", 112, "(LOCKED)"],
+      ["chapter-10", 10, "The end"],
+      ["chapter-56-5", 56.5, ""],
+    ],
+  );
+  assert.equal(parseChapters(site, sourceManga, false).length, 2);
+});
+
+test("details come from the page as served", () => {
+  const html = `
+    <script type="application/ld+json">{"@type":"Organization","name":"Temple Scan"}</script>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "ComicSeries",
+      name: "Tears &amp; Flowers",
+      alternateName: ["시든 꽃에 눈물을", "Tears for Withered Flowers"],
+      description: "Cut short…",
+      image: "https://media.templecomic.com/file/covers/b.jpg",
+      author: { name: "Toyo" },
+      genre: ["Drama", "Age Gap"],
+    })}</script>
+    <a href="/comics?tags=%2B18">+18</a><a href="/comics?tags=Drama">Drama</a>
+    <div id="series-synopsis-mobile">The whole synopsis.</div>
+    <div id="series-synopsis-wide">The whole synopsis.</div>
+    <dl><dt>Status</dt><dd>Dropped</dd><dt>Type</dt><dd>Comic</dd></dl>`;
+  const { mangaInfo } = parseMangaDetails(html, "tears");
+  assert.equal(mangaInfo.primaryTitle, "Tears & Flowers");
+  assert.deepEqual(mangaInfo.secondaryTitles, ["시든 꽃에 눈물을", "Tears for Withered Flowers"]);
+  assert.equal(mangaInfo.synopsis, "The whole synopsis.");
+  assert.equal(mangaInfo.status, "Cancelled");
+  assert.equal(mangaInfo.author, "Toyo");
+  assert.deepEqual(mangaInfo.tagGroups?.[0].tags, [
+    { id: "adult", title: "Adult" },
+    { id: "drama", title: "Drama" },
+    { id: "age-gap", title: "Age Gap" },
+  ]);
+});
+
+test("the featured slides keep the original cover and drop adverts", () => {
+  const html = `<section aria-label="Featured series">
+    <div class="swiper-slide"><a href="/comic/tears"><img alt="Tears" src="${resized("https://media.templecomic.com/file/covers/b.jpg")}"></a></div>
+    <div class="swiper-slide"><a href="/subscriptions"><img alt="Read early" src="https://media.templecomic.com/file/promo.webp"></a></div>
+    <div class="swiper-slide"><a href="/comic/new-one"><img alt="New One" src="${resized("/temple_thumbnail.webp")}"></a></div>
+  </section>`;
+  assert.deepEqual(
+    parseFeatured(html, [{ series_slug: "tears", title: "Tears", total_views: 52_941_383 }]),
+    [
+      {
+        type: "featuredCarouselItem",
+        mangaId: "tears",
+        title: "Tears",
+        imageUrl: "https://media.templecomic.com/file/covers/b.jpg",
+        infoItems: [{ symbol: "eye.fill", text: "52.9M" }],
+        contentRating: ContentRating.ADULT,
+      },
+      {
+        type: "featuredCarouselItem",
+        mangaId: "new-one",
+        title: "New One",
+        imageUrl: "https://templecomic.com/temple_thumbnail.webp",
+        infoItems: undefined,
+        contentRating: ContentRating.ADULT,
+      },
+    ],
+  );
+});
+
+test("a latest card opens its newest free chapter", () => {
+  const row = (id: string, number: string, premium: boolean) =>
+    `<div><a href="/comic/${id}/chapter-${number}"><span>Ch<span>apter</span><span>.</span>&nbsp;<span>${number}</span></span><time datetime="2026-12-27T19:25:25.706Z"><span>7h</span></time><span>${premium ? ", premium" : ""}, Title</span></a></div>`;
+  const card = (id: string, rows: string) =>
+    `<article><img src="${resized(`https://media.templecomic.com/file/covers/${id}.webp`)}"><h3><a href="/comic/${id}">${id}</a></h3>${rows}</article>`;
+  const html = `
+    <section><h2>New Series</h2>${card("other", row("other", "1", false))}</section>
+    <section><h2>Latest Updates</h2>
+      ${card("mixed", row("mixed", "43", true) + row("mixed", "0", false))}
+      ${card("paid", row("paid", "16", true))}
+    </section>`;
+  assert.deepEqual(
+    parseLatestUpdates(html).map((item) =>
+      item.type === "chapterUpdatesCarouselItem"
+        ? [item.mangaId, item.chapterId, item.subtitle, item.imageUrl]
+        : [],
+    ),
+    [["mixed", "chapter-0", "Ch. 0", "https://media.templecomic.com/file/covers/mixed.webp"]],
+  );
+});
+
+test("search rows show the latest chapter and views", () => {
+  const series = { series_slug: "a", title: " Doberman", thumbnail: "https://x.example/a.webp" };
+  assert.equal(
+    toSearchResultItem({ ...series, latest: { name: "Chapter 60" }, total_views: 1_550_680 })
+      .subtitle,
+    "Ch. 60 • ▶︎ 1.6M",
+  );
+  assert.equal(toSearchResultItem(series).subtitle, undefined);
+  assert.equal(toSearchResultItem(series).title, "Doberman");
+});
+
+test("pages send a browser's headers and images only the referer", async () => {
+  const interceptor = new TempleScanInterceptor("main");
+  const headersFor = async (url: string) =>
+    (await interceptor.interceptRequest({ url, method: "GET" })).headers ?? {};
+
+  const page = await headersFor("https://templecomic.com/comics");
+  assert.equal(page["sec-fetch-dest"], "document");
+  assert.equal(page.referer, "https://templecomic.com/");
+
+  for (const host of ["media.templecomic.com", "media.templetoons.com"])
+    assert.deepEqual(await headersFor(`https://${host}/file/x/uploads/1.jpg?e=1&s=2`), {
+      referer: "https://templecomic.com/",
+      "user-agent": SAFARI,
+    });
+  assert.deepEqual(await headersFor("https://covers.example/a.jpg"), { "user-agent": SAFARI });
+});

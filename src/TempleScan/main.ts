@@ -31,26 +31,20 @@ import {
   SECTIONS,
   SORTING_OPTIONS,
   type BrowseSeries,
+  type ChaptersResponse,
   type PageMetadata,
   type SearchMetadata,
   type SiteChapter,
   type SitePageKind,
 } from "./models";
-import {
-  fetchHtml,
-  getUserAgent,
-  isChallengePage,
-  passChallenge,
-  readSitePage,
-  TempleScanInterceptor,
-} from "./network";
+import { fetchHtml, readSitePage, TempleScanInterceptor } from "./network";
 import {
   parseChapters,
+  parseFeatured,
   parseMangaDetails,
   sortSeries,
   toCarouselItem,
   parseLatestUpdates,
-  toFeaturedItems,
   toSearchResultItem,
   toTrendingItems,
   toTrendingSections,
@@ -72,10 +66,7 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
 
   // The comics page holds the whole catalog; it is read once per session.
   private directoryPromise?: Promise<BrowseSeries[]>;
-  // One pass of the site's check serves every page waiting on it.
-  private challengePromise?: Promise<boolean>;
   private homeHtmlPromise?: Promise<string>;
-  private homePromise?: Promise<Partial<Record<SitePageKind, unknown>>>;
 
   async initialise(): Promise<void> {
     this.mainRateLimiter.registerInterceptor();
@@ -89,48 +80,10 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     _localStorage: Record<string, string>,
   ): Promise<void> {
     this.directoryPromise = undefined;
-    this.saveCookies(cookies);
-  }
-
-  // The site's own verification keeps its pass in its own cookie, alongside Cloudflare's.
-  private saveCookies(cookies: Cookie[]): void {
     for (const cookie of cookies) {
       if (cookie.expires && cookie.expires.getTime() <= Date.now()) continue;
       this.cookieStorageInterceptor.setCookie(cookie);
     }
-  }
-
-  // A page served as the site's check is passed in the background and fetched again; the check is
-  // only handed to the user when it does not pass on its own.
-  private async fetchPage(url: string): Promise<string> {
-    const html = await fetchHtml(url);
-    if (!isChallengePage(html)) return html;
-    if (
-      await (this.challengePromise ??= this.passChallenge(html, url).finally(() => {
-        this.challengePromise = undefined;
-      }))
-    ) {
-      const retried = await fetchHtml(url);
-      if (!isChallengePage(retried)) return retried;
-    }
-    throw new CloudflareError({
-      url,
-      method: "GET",
-      headers: { "user-agent": await getUserAgent() },
-    });
-  }
-
-  private async passChallenge(html: string, url: string): Promise<boolean> {
-    let cookies: Cookie[] | undefined;
-    try {
-      cookies = await passChallenge(html, url, this.cookieStorageInterceptor.cookiesForUrl(url));
-    } catch {
-      // A WebView that cannot run the check leaves it to the user.
-      return false;
-    }
-    if (!cookies) return false;
-    this.saveCookies(cookies);
-    return true;
   }
 
   async getSettingsForm(): Promise<Form> {
@@ -138,23 +91,23 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
-    const [html, directory] = await Promise.all([
-      this.fetchPage(`${DOMAIN}/comic/${mangaId}`),
-      this.getDirectory(),
-    ]);
-    return parseMangaDetails(
-      html,
-      mangaId,
-      directory.find((series) => series.series_slug === mangaId),
-    );
+    return parseMangaDetails(await fetchHtml(`${DOMAIN}/comic/${mangaId}`), mangaId);
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
-    const chapters = await this.readSitePage<SiteChapter[]>(
-      `${DOMAIN}/comic/${sourceManga.mangaId}`,
-      "chapters",
-    );
-    if (!chapters) throw new Error(`Temple Scan: no chapters found for ${sourceManga.mangaId}`);
+    const url = `${DOMAIN}/api/comic/${sourceManga.mangaId}/chapters?take=200&direction=desc`;
+    const chapters: SiteChapter[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const page = JSON.parse(
+        await fetchHtml(cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url),
+      ) as ChaptersResponse;
+      chapters.push(...page.data);
+      cursor = page.pagination.nextCursor;
+    } while (cursor);
+    if (!chapters.length) {
+      throw new Error(`Temple Scan: no chapters found for ${sourceManga.mangaId}`);
+    }
     return parseChapters(chapters, sourceManga, getShowPaidChapters());
   }
 
@@ -162,7 +115,7 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     const [first] = updateManager.getQueuedItems();
     if (!first) return;
     try {
-      await this.fetchPage(`${DOMAIN}/comic/${first.mangaId}`);
+      await fetchHtml(`${DOMAIN}/comic/${first.mangaId}`);
     } catch (error) {
       if (error instanceof CloudflareError) throw error;
     }
@@ -192,8 +145,10 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     metadata: PageMetadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     switch (section.id) {
-      case SECTIONS.FEATURED:
-        return { items: toFeaturedItems((await this.getHome()).featured) };
+      case SECTIONS.FEATURED: {
+        const [html, directory] = await Promise.all([this.getHomeHtml(), this.getDirectory()]);
+        return { items: parseFeatured(html, directory) };
+      }
       case SECTIONS.TRENDING:
         return { items: toTrendingSections() };
       case SECTIONS.NEW_SERIES:
@@ -215,7 +170,8 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     sortingOption?: SortingOption,
   ): Promise<PagedResults<SearchResultItem>> {
     if (query.metadata?.trending) {
-      return { items: toTrendingItems((await this.getHome()).trending, query.metadata.trending) };
+      const trending = await this.readSitePage(`${DOMAIN}/`, "trending");
+      return { items: toTrendingItems(trending, query.metadata.trending) };
     }
     const page = metadata?.page ?? 1;
     const title = query.title.trim().toLowerCase();
@@ -245,41 +201,23 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     url: string,
     kind: SitePageKind,
     settles = false,
-  ): Promise<T | undefined> {
-    const html = await this.fetchPage(url);
+  ): Promise<T | null> {
     const data = await readSitePage(
-      html,
+      await fetchHtml(url),
       url,
-      [kind],
+      kind,
       this.cookieStorageInterceptor.cookiesForUrl(url),
       settles,
     );
-    return data[kind] as T | undefined;
+    return data as T | null;
   }
 
-  // Featured, Trending and Latest Updates share the homepage; one fetch serves them within a refresh.
+  // Featured and Latest Updates share the homepage; one fetch serves them within a refresh.
   private getHomeHtml(): Promise<string> {
-    this.homeHtmlPromise ??= this.fetchPage(`${DOMAIN}/`).finally(() => {
+    this.homeHtmlPromise ??= fetchHtml(`${DOMAIN}/`).finally(() => {
       this.homeHtmlPromise = undefined;
     });
     return this.homeHtmlPromise;
-  }
-
-  private getHome(): Promise<Partial<Record<SitePageKind, unknown>>> {
-    this.homePromise ??= this.getHomeHtml()
-      .then((html) =>
-        readSitePage(
-          html,
-          `${DOMAIN}/`,
-          ["featured", "trending"],
-          this.cookieStorageInterceptor.cookiesForUrl(`${DOMAIN}/`),
-          true,
-        ),
-      )
-      .finally(() => {
-        this.homePromise = undefined;
-      });
-    return this.homePromise;
   }
 
   private getDirectory(): Promise<BrowseSeries[]> {
