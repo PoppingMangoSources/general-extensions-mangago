@@ -256,7 +256,7 @@ const appPage = (data: string) => {
     .join("");
 };
 
-void test("the home page keeps the site's order, with novels last", () => {
+void test("the home page keeps the site's order, with novels before Top Picks", () => {
   assert.deepEqual(
     DISCOVER_SECTIONS.map(({ title }) => title),
     [
@@ -266,8 +266,8 @@ void test("the home page keeps the site's order, with novels last", () => {
       "Latest Updates",
       "New Series",
       "Staff Picks",
-      "Top Picks",
       "Novels",
+      "Top Picks",
     ],
   );
 });

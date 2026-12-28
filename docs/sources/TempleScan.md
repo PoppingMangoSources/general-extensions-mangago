@@ -7,7 +7,7 @@ sources:
   - code: src/TempleScan/
   - code: test/unit/TempleScan.test.ts
   - ext: https://templecomic.com
-verified_at: 18eae710
+verified_at: 496ba5e4
 ---
 
 ## Move to templecomic.com (2026-12-28, alpha.34)
@@ -36,7 +36,7 @@ keep working. Checked against live pages:
 ## Home, chips and novels (2026-12-28, alpha.36)
 
 The home page follows the site: Featured, Trending Series, One Shot, Latest Updates, New Series, Staff
-Picks and Top Picks, with a Novels row added at the end. One request for the home page serves all but
+Picks and Top Picks, with a Novels row added before Top Picks. One request for the home page serves all but
 New Series and Novels.
 
 - Trending (`{"dayRes":…,"weekRes":…,"mensualRes":…}`), Top Picks (`cards`, and `shelves` listing card

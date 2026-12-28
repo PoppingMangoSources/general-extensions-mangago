@@ -6,7 +6,7 @@ import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/typ
 export default {
   name: "Temple Scan",
   description: "Extension that pulls content from templecomic.com.",
-  version: "1.0.0-alpha.36",
+  version: "1.0.0-alpha.37",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.ADULT,

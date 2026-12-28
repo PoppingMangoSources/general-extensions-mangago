@@ -164,6 +164,6 @@ export const DISCOVER_SECTIONS: DiscoverSection[] = [
   { id: SECTIONS.LATEST, title: "Latest Updates", type: DiscoverSectionType.chapterUpdates },
   { id: SECTIONS.NEW_SERIES, title: "New Series", type: DiscoverSectionType.simpleCarousel },
   { id: SECTIONS.STAFF_PICKS, title: "Staff Picks", type: DiscoverSectionType.simpleCarousel },
-  { id: SECTIONS.TOP_PICKS, title: "Top Picks", type: DiscoverSectionType.genres },
   { id: SECTIONS.NOVELS, title: "Novels", type: DiscoverSectionType.simpleCarousel },
+  { id: SECTIONS.TOP_PICKS, title: "Top Picks", type: DiscoverSectionType.genres },
 ];
