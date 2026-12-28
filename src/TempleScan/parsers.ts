@@ -4,6 +4,7 @@
 import {
   ContentRating,
   type Chapter,
+  type ChapterDetails,
   type DiscoverSectionItem,
   type SearchResultItem,
   type SourceManga,
@@ -18,8 +19,10 @@ import {
   TRENDING_RANGES,
   type BrowseSeries,
   type ComicSeriesLd,
+  type ListedNovel,
   type SearchMetadata,
   type SiteChapter,
+  type TopPicks,
   type TrendingRange,
 } from "./models";
 
@@ -74,7 +77,8 @@ export const parseMangaDetails = (html: string, mangaId: string): SourceManga =>
     .flatMap((element): ComicSeriesLd[] => {
       try {
         const value = JSON.parse($(element).text()) as ComicSeriesLd;
-        return value?.["@type"] === "ComicSeries" ? [value] : [];
+        // A novel is a Book.
+        return ["ComicSeries", "Book"].includes(value?.["@type"] ?? "") ? [value] : [];
       } catch {
         // Another block that is not JSON; the series block is searched for.
         return [];
@@ -88,7 +92,7 @@ export const parseMangaDetails = (html: string, mangaId: string): SourceManga =>
   const synopsis = paragraphs.length ? paragraphs.join("\n\n") : synopsisElement.text().trim();
 
   // The schema.org block leaves out the +18 genre the page shows.
-  const adult = $('a[href^="/comics?tags="]')
+  const adult = $('a[href*="?tags="]')
     .toArray()
     .some((element) => $(element).text().trim() === "+18");
   const tagTitles = [
@@ -109,6 +113,8 @@ export const parseMangaDetails = (html: string, mangaId: string): SourceManga =>
     .text()
     .trim();
 
+  const isNovel = series?.["@type"] === "Book";
+
   return {
     mangaId,
     mangaInfo: {
@@ -121,8 +127,9 @@ export const parseMangaDetails = (html: string, mangaId: string): SourceManga =>
       author: series?.author?.name ? Application.decodeHTMLEntities(series.author.name) : undefined,
       status: statusLabel(status),
       contentRating: ContentRating.ADULT,
-      // The site publishes only manhwa.
-      isWebtoon: true,
+      contentType: isNovel ? "novel" : "comic",
+      // Every comic on the site is a manhwa.
+      isWebtoon: !isNovel,
       tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : undefined,
       shareUrl: `${DOMAIN}/comic/${mangaId}`,
     },
@@ -153,6 +160,59 @@ export const parseChapters = (
       publishDate: new Date(chapter.created_at),
     }));
 
+// A novel's text is in the page as served; a comic's page has none. The reader takes it as XHTML.
+export const parseNovelChapter = (html: string, chapter: Chapter): ChapterDetails | undefined => {
+  const prose = cheerio.load(html)("article.novel-prose").first();
+  prose.find("script, style, iframe, form").remove();
+  if (!prose.text().trim()) return undefined;
+  return {
+    type: "html",
+    id: chapter.chapterId,
+    mangaId: chapter.sourceManga.mangaId,
+    html: `<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>${cheerio.load(prose.html() ?? "", null, false).html({ xml: true })}</body></html>`,
+  };
+};
+
+// The page's app is sent its data in scripts, as pieces of one text.
+const readAppData = (html: string): string =>
+  [...html.matchAll(/<script[^>]*>self\.__next_f\.push\(([\s\S]*?)\)<\/script>/g)]
+    .map((match) => (JSON.parse(match[1]) as unknown[])[1])
+    .filter((piece) => typeof piece === "string")
+    .join("");
+
+// The JSON value that opens at the marker's first bracket.
+const sliceValue = <T>(data: string, marker: RegExp): T | undefined => {
+  const at = data.search(marker);
+  if (at < 0) return undefined;
+  const start = at + data.slice(at).search(/[[{]/);
+  let depth = 0;
+  let inString = false;
+  for (let index = start; index < data.length; index++) {
+    const char = data[index];
+    if (inString) {
+      if (char === "\\") index++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "[" || char === "{") depth++;
+    else if ((char === "]" || char === "}") && --depth === 0) {
+      return JSON.parse(data.slice(start, index + 1)) as T;
+    }
+  }
+  return undefined;
+};
+
+const SERIES_LIST_REGEX = /\[\{"title":"(?:[^"\\]|\\.)*","series_slug":/;
+
+export const parseCatalog = (html: string): BrowseSeries[] | undefined =>
+  sliceValue(readAppData(html), SERIES_LIST_REGEX);
+
+export const parseNovels = (html: string): BrowseSeries[] =>
+  (sliceValue<ListedNovel[]>(readAppData(html), SERIES_LIST_REGEX) ?? []).map((novel) => ({
+    ...novel,
+    latest: { name: novel.Chapter[0]?.chapter_name },
+    update_chapter: novel.Chapter[0]?.created_at,
+  }));
+
 const time = (value: string | null | undefined): number => {
   const parsed = new Date(value ?? "").getTime();
   return isNaN(parsed) ? 0 : parsed;
@@ -170,12 +230,19 @@ export const sortSeries = (series: BrowseSeries[], sort: string | undefined): Br
     }
   });
 
+// Novels sit among the comics in search, and only they need telling apart.
+const novelLabel = (series: BrowseSeries): string | undefined =>
+  series.series_type === "Novel" ? "Novel" : undefined;
+
 export const toCarouselItem = (series: BrowseSeries): DiscoverSectionItem => ({
   type: "simpleCarouselItem",
   mangaId: series.series_slug,
   title: series.title.trim(),
   imageUrl: series.thumbnail ?? "",
-  subtitle: formatListingSubtitle({ chapter: parseNumber(series.latest?.name) }),
+  subtitle: formatListingSubtitle({
+    chapter: parseNumber(series.latest?.name),
+    type: novelLabel(series),
+  }),
   contentRating: ContentRating.ADULT,
 });
 
@@ -215,10 +282,12 @@ const toHomeEntries = (
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
+const SERIES_LINK = 'a:is([href^="/comic/"], [href^="/novel/"])';
+
 // The site's hero carousel, less its adverts. The catalog adds the views the slides leave out.
 export const parseFeatured = (html: string, directory: BrowseSeries[]): DiscoverSectionItem[] => {
   const $ = cheerio.load(html);
-  return $('section[aria-label="Featured series"] .swiper-slide a[href^="/comic/"]')
+  return $(`section[aria-label="Featured series"] .swiper-slide ${SERIES_LINK}`)
     .toArray()
     .map((link) => {
       const mangaId = ($(link).attr("href") ?? "").split("/")[2];
@@ -245,7 +314,7 @@ export const parseLatestUpdates = (html: string): DiscoverSectionItem[] => {
     .filter((_, element) => /latest updates/i.test($(element).find("h2").first().text()))
     .first();
   return section
-    .find('h3 a[href^="/comic/"]')
+    .find(`h3 ${SERIES_LINK}`)
     .toArray()
     .flatMap((link): DiscoverSectionItem[] => {
       const card = $(link).closest("article");
@@ -274,6 +343,53 @@ export const parseLatestUpdates = (html: string): DiscoverSectionItem[] => {
     });
 };
 
+// A home row the site lays out as cards: One Shot and Staff Picks.
+export const parseHomeRow = (html: string, headingId: string): DiscoverSectionItem[] => {
+  const $ = cheerio.load(html);
+  return $(`section[aria-labelledby="${headingId}"] [role="listitem"] ${SERIES_LINK}`)
+    .toArray()
+    .map((link) => {
+      const card = $(link);
+      return {
+        type: "simpleCarouselItem",
+        mangaId: (card.attr("href") ?? "").split("/")[2],
+        title: card.find("h3").text().trim(),
+        imageUrl: originalImage(card.find("img").first().attr("src")),
+        subtitle: formatListingSubtitle({
+          chapterCount: parseNumber(card.find('[title="Chapters"]').text()),
+          rating: parseNumber(card.find('[title="Rating out of 5"]').text()),
+        }),
+        contentRating: ContentRating.ADULT,
+      };
+    });
+};
+
+const parseTopPicks = (html: string): TopPicks => {
+  const data = readAppData(html);
+  return {
+    cards: sliceValue(data, /"cards":\[\{"href":/) ?? [],
+    shelves: sliceValue(data, /"shelves":\[\{"key":/) ?? [],
+  };
+};
+
+export const parseTopPicksSections = (html: string): DiscoverSectionItem[] =>
+  parseTopPicks(html).shelves.map(({ key, label }) => ({
+    type: "genresCarouselItem",
+    name: label,
+    searchQuery: { title: "", metadata: { topPicks: key } satisfies SearchMetadata },
+  }));
+
+export const parseTopPicksShelf = (html: string, key: string): SearchResultItem[] => {
+  const { cards, shelves } = parseTopPicks(html);
+  return (shelves.find((shelf) => shelf.key === key)?.picks ?? []).map((pick) => ({
+    mangaId: cards[pick].href.split("/")[2],
+    title: cards[pick].title,
+    imageUrl: cards[pick].cover,
+    subtitle: formatListingSubtitle({ views: cards[pick].views }),
+    contentRating: ContentRating.ADULT,
+  }));
+};
+
 export const toTrendingSections = (): DiscoverSectionItem[] =>
   TRENDING_RANGES.map((range) => ({
     type: "genresCarouselItem",
@@ -281,18 +397,16 @@ export const toTrendingSections = (): DiscoverSectionItem[] =>
     searchQuery: { title: "", metadata: { trending: range.id } satisfies SearchMetadata },
   }));
 
-export const toTrendingItems = (value: unknown, range: TrendingRange): SearchResultItem[] => {
+export const parseTrending = (html: string, range: TrendingRange): SearchResultItem[] => {
   const list = TRENDING_RANGES.find(({ id }) => id === range)?.list ?? "";
-  const lists = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  return toHomeEntries(lists[list]).map(({ slug, title, fields }, index) => {
+  const lists = sliceValue<Record<string, unknown>>(readAppData(html), /\{"dayRes":/);
+  return toHomeEntries(lists?.[list]).map(({ slug, title, fields }) => {
     const views = fields[`${range}_views`];
     return {
       mangaId: slug,
       title,
       imageUrl: text(fields.thumbnail) ?? "",
-      subtitle: [`#${index + 1}`, typeof views === "number" ? `${formatCount(views)} views` : ""]
-        .filter(Boolean)
-        .join(" • "),
+      subtitle: formatListingSubtitle({ views: typeof views === "number" ? views : undefined }),
       contentRating: ContentRating.ADULT,
     };
   });
@@ -304,6 +418,7 @@ export const toSearchResultItem = (series: BrowseSeries): SearchResultItem => ({
   imageUrl: series.thumbnail ?? "",
   subtitle: formatListingSubtitle({
     chapter: parseNumber(series.latest?.name),
+    type: novelLabel(series),
     views: series.total_views || undefined,
   }),
   contentRating: ContentRating.ADULT,

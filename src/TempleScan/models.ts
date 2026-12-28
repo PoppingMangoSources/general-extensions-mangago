@@ -18,6 +18,7 @@ export interface BrowseSeries {
   title: string;
   alternative_names?: string | null;
   thumbnail?: string | null;
+  series_type?: string | null;
   status?: string | null;
   latest?: { name?: string | null } | null;
   update_chapter?: string | null;
@@ -39,6 +40,17 @@ export interface ChaptersResponse {
   pagination: { nextCursor?: string | null };
 }
 
+// A listed novel holds its newest chapters where the catalog holds a summary of the last one.
+export interface ListedNovel extends BrowseSeries {
+  Chapter: SiteChapter[];
+}
+
+// The home page's Top Picks: every card once, and the cards each chip shows by position.
+export interface TopPicks {
+  cards: { href: string; title: string; views: number; cover: string }[];
+  shelves: { key: string; label: string; picks: number[] }[];
+}
+
 // The schema.org block the series page embeds.
 export interface ComicSeriesLd {
   "@type"?: string;
@@ -57,6 +69,7 @@ export type TrendingRange = "day" | "week" | "month";
 export interface SearchMetadata extends JSONObject {
   status?: string;
   trending?: TrendingRange;
+  topPicks?: string;
 }
 
 // The homepage's Trending tabs and the lists behind them.
@@ -86,39 +99,39 @@ export const SECTIONS = {
   NEW_SERIES: "new-series",
   TRENDING: "trending",
   LATEST: "latest",
+  ONE_SHOT: "one-shots",
+  STAFF_PICKS: "staff-picks",
+  TOP_PICKS: "top-picks",
+  NOVELS: "novels",
 } as const;
 
 export const DISCOVER_SECTIONS: DiscoverSection[] = [
   { id: SECTIONS.FEATURED, title: "Featured", type: DiscoverSectionType.featured },
-  { id: SECTIONS.TRENDING, title: "Trending", type: DiscoverSectionType.genres },
+  { id: SECTIONS.TRENDING, title: "Trending Series", type: DiscoverSectionType.genres },
+  { id: SECTIONS.ONE_SHOT, title: "One Shot", type: DiscoverSectionType.simpleCarousel },
   { id: SECTIONS.LATEST, title: "Latest Updates", type: DiscoverSectionType.chapterUpdates },
   { id: SECTIONS.NEW_SERIES, title: "New Series", type: DiscoverSectionType.simpleCarousel },
+  { id: SECTIONS.STAFF_PICKS, title: "Staff Picks", type: DiscoverSectionType.simpleCarousel },
+  { id: SECTIONS.TOP_PICKS, title: "Top Picks", type: DiscoverSectionType.genres },
+  { id: SECTIONS.NOVELS, title: "Novels", type: DiscoverSectionType.simpleCarousel },
 ];
 
-// Data the site keeps in its app rather than in the page it serves, so the page is loaded in a
-// WebView and the data is read from the app's React state, found by its shape.
-export type SitePageKind = "catalog" | "pages" | "trending";
-
-// How long the app is given to fill in its state, and how long a reader page may go without page
-// images before it is taken to have none, as a locked chapter does.
-export const SITE_PAGE_TIMEOUT_MS = 30_000;
+// How long the reader may go without page images before the chapter is taken to have none, as a
+// locked one does.
 export const SITE_PAGE_SETTLE_MS = 10_000;
 
-export const READ_SITE_PAGE = `(kind, settled) => {
-  const isObjects = (v, ...keys) =>
-    Array.isArray(v) && v.length > 0 && v[0] !== null && typeof v[0] === "object" && keys.every((k) => k in v[0]);
-  const shapes = {
-    catalog: (v) => isObjects(v, "series_slug", "title", "total_views"),
-    pages: (v) => Array.isArray(v) && v.length > 0 && typeof v[0] === "string" && v[0].includes("/uploads/"),
-    trending: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && "dayRes" in v && "weekRes" in v,
-  };
-  const find = (matches) => {
+// The reader decrypts its image addresses in the page, so they are read from its React state, found
+// by their shape.
+export const READ_PAGES = `(settled) => {
+  const isPages = (v) =>
+    Array.isArray(v) && v.length > 0 && typeof v[0] === "string" && v[0].includes("/uploads/");
+  const find = () => {
     // The shallowest depth each object was searched at; a deeper first visit must not hide it.
     const seen = new Map();
     const search = (value, depth) => {
       if (value === null || typeof value !== "object" || value.$$typeof || seen.get(value) <= depth) return null;
       seen.set(value, depth);
-      if (matches(value)) return value;
+      if (isPages(value)) return value;
       // Long arrays are data of another shape; short ones include React's [value, deps] memo pairs.
       if (depth >= 2 || (Array.isArray(value) && value.length > 4)) return null;
       for (const child of Object.values(value)) {
@@ -140,6 +153,6 @@ export const READ_SITE_PAGE = `(kind, settled) => {
     }
     return null;
   };
-  const data = find(shapes[kind]);
-  return data || settled ? { data } : null;
+  const pages = find();
+  return pages || (settled ? [] : null);
 }`;

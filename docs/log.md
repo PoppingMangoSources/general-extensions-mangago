@@ -104,3 +104,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-22: AllManga (alpha.5, from inkdex's alpha.4) reads chapter pages from the API instead of the site's reader page, which times out.
 - 2026-12-22: AllManga (alpha.6) lets the site's own page answer a human check, waits out rate limits on every request, finds tapped tags, reads times as UTC, and marks webtoons. The wiki's claim that the check clears in seconds was wrong and is corrected.
 - 2026-12-28: TempleScan (alpha.34) follows the site to templecomic.com: chapters from its API, details, Featured and Latest Updates from the page as served, images with only a referer, and the removed site check dropped.
+- 2026-12-28: TempleScan (alpha.35) follows the site's home order with One Shot, Staff Picks and Top Picks chips, reads novels, and needs a WebView only for comic pages.

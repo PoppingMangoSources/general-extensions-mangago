@@ -35,18 +35,23 @@ import {
   type PageMetadata,
   type SearchMetadata,
   type SiteChapter,
-  type SitePageKind,
 } from "./models";
-import { fetchHtml, readSitePage, TempleScanInterceptor } from "./network";
+import { fetchHtml, readPages, TempleScanInterceptor } from "./network";
 import {
+  parseCatalog,
   parseChapters,
   parseFeatured,
+  parseHomeRow,
   parseMangaDetails,
+  parseNovelChapter,
+  parseNovels,
+  parseTopPicksSections,
+  parseTopPicksShelf,
+  parseTrending,
   sortSeries,
   toCarouselItem,
   parseLatestUpdates,
   toSearchResultItem,
-  toTrendingItems,
   toTrendingSections,
 } from "./parsers";
 import type TempleScanConfig from "./pbconfig";
@@ -66,6 +71,7 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
 
   // The comics page holds the whole catalog; it is read once per session.
   private directoryPromise?: Promise<BrowseSeries[]>;
+  private novelsPromise?: Promise<BrowseSeries[]>;
   private homeHtmlPromise?: Promise<string>;
 
   async initialise(): Promise<void> {
@@ -125,12 +131,12 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     if (chapter.chapterId.endsWith(PAID_CHAPTER_SUFFIX)) {
       throw new Error("This chapter is paid. Unlock it on the website before reading.");
     }
-    const pages = await this.readSitePage<string[]>(
-      `${DOMAIN}/comic/${chapter.sourceManga.mangaId}/${chapter.chapterId}`,
-      "pages",
-      true,
-    );
-    if (!pages?.length) {
+    const url = `${DOMAIN}/comic/${chapter.sourceManga.mangaId}/${chapter.chapterId}`;
+    const html = await fetchHtml(url);
+    const novel = parseNovelChapter(html, chapter);
+    if (novel) return novel;
+    const pages = await readPages(html, url, this.cookieStorageInterceptor.cookiesForUrl(url));
+    if (!pages.length) {
       throw new Error("Temple Scan: no pages found. The chapter may be locked on the website.");
     }
     return { id: chapter.chapterId, mangaId: chapter.sourceManga.mangaId, pages };
@@ -155,6 +161,13 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
         return this.getNewSeriesSection(metadata);
       case SECTIONS.LATEST:
         return { items: parseLatestUpdates(await this.getHomeHtml()) };
+      case SECTIONS.ONE_SHOT:
+      case SECTIONS.STAFF_PICKS:
+        return { items: parseHomeRow(await this.getHomeHtml(), `${section.id}-heading`) };
+      case SECTIONS.TOP_PICKS:
+        return { items: parseTopPicksSections(await this.getHomeHtml()) };
+      case SECTIONS.NOVELS:
+        return { items: (await this.getNovels()).map(toCarouselItem) };
       default:
         return { items: [] };
     }
@@ -170,14 +183,17 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     sortingOption?: SortingOption,
   ): Promise<PagedResults<SearchResultItem>> {
     if (query.metadata?.trending) {
-      const trending = await this.readSitePage(`${DOMAIN}/`, "trending");
-      return { items: toTrendingItems(trending, query.metadata.trending) };
+      return { items: parseTrending(await this.getHomeHtml(), query.metadata.trending) };
+    }
+    if (query.metadata?.topPicks) {
+      return { items: parseTopPicksShelf(await this.getHomeHtml(), query.metadata.topPicks) };
     }
     const page = metadata?.page ?? 1;
     const title = query.title.trim().toLowerCase();
     const status = query.metadata?.status;
 
-    const filtered = (await this.getDirectory()).filter((series) => {
+    const [comics, novels] = await Promise.all([this.getDirectory(), this.getNovels()]);
+    const filtered = [...comics, ...novels].filter((series) => {
       const titleMatch =
         title.length === 0 ||
         series.title.toLowerCase().includes(title) ||
@@ -197,22 +213,7 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     return SORTING_OPTIONS;
   }
 
-  private async readSitePage<T>(
-    url: string,
-    kind: SitePageKind,
-    settles = false,
-  ): Promise<T | null> {
-    const data = await readSitePage(
-      await fetchHtml(url),
-      url,
-      kind,
-      this.cookieStorageInterceptor.cookiesForUrl(url),
-      settles,
-    );
-    return data as T | null;
-  }
-
-  // Featured and Latest Updates share the homepage; one fetch serves them within a refresh.
+  // Most sections share the homepage; one fetch serves them within a refresh.
   private getHomeHtml(): Promise<string> {
     this.homeHtmlPromise ??= fetchHtml(`${DOMAIN}/`).finally(() => {
       this.homeHtmlPromise = undefined;
@@ -221,8 +222,9 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
   }
 
   private getDirectory(): Promise<BrowseSeries[]> {
-    this.directoryPromise ??= this.readSitePage<BrowseSeries[]>(`${DOMAIN}/comics`, "catalog")
-      .then((directory) => {
+    this.directoryPromise ??= fetchHtml(`${DOMAIN}/comics`)
+      .then((html) => {
+        const directory = parseCatalog(html);
         if (!directory) throw new Error("Temple Scan: the comics page listed no series");
         return directory;
       })
@@ -231,6 +233,16 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
         throw error;
       });
     return this.directoryPromise;
+  }
+
+  private getNovels(): Promise<BrowseSeries[]> {
+    this.novelsPromise ??= fetchHtml(`${DOMAIN}/novels`)
+      .then(parseNovels)
+      .catch((error: unknown) => {
+        this.novelsPromise = undefined;
+        throw error;
+      });
+    return this.novelsPromise;
   }
 
   private async getNewSeriesSection(

@@ -9,13 +9,7 @@ import {
   type Response,
 } from "@paperback/types";
 
-import {
-  DOMAIN,
-  READ_SITE_PAGE,
-  SITE_PAGE_SETTLE_MS,
-  SITE_PAGE_TIMEOUT_MS,
-  type SitePageKind,
-} from "./models";
+import { DOMAIN, READ_PAGES, SITE_PAGE_SETTLE_MS } from "./models";
 
 const IMAGE_REGEX = /\/uploads\/|\.(?:avif|gif|jpe?g|png|webp)(?:[?#]|$)/i;
 
@@ -105,15 +99,12 @@ export const fetchHtml = async (url: string): Promise<string> => {
   return Application.arrayBufferToUTF8String(buffer);
 };
 
-// The page is run in a WebView so the site's app hydrates and its state can be read. The result is
-// null when the page settles without the data, as a locked chapter does.
-export const readSitePage = async (
+// The page is run in a WebView so the reader fills in its images. A locked chapter settles with none.
+export const readPages = async (
   html: string,
   url: string,
-  kind: SitePageKind,
   cookies: Cookie[],
-  settles: boolean,
-): Promise<unknown> => {
+): Promise<string[]> => {
   const { result } = await Application.executeInWebView({
     source: {
       html,
@@ -122,16 +113,14 @@ export const readSitePage = async (
       loadImages: false,
       userAgent: await getUserAgent(),
     },
-    // Serialized in the page, since the WebView writes large numbers in exponent form.
     inject: `
-      const read = ${READ_SITE_PAGE};
+      const read = ${READ_PAGES};
       return new Promise((resolve) => {
         const started = Date.now();
         const poll = () => {
           const elapsed = Date.now() - started;
-          const page = read(${JSON.stringify(kind)}, ${settles} && elapsed >= ${SITE_PAGE_SETTLE_MS});
-          if (page) resolve(JSON.stringify(page.data));
-          else if (elapsed >= ${SITE_PAGE_TIMEOUT_MS}) resolve(null);
+          const pages = read(elapsed >= ${SITE_PAGE_SETTLE_MS});
+          if (pages) resolve(JSON.stringify(pages));
           else setTimeout(poll, 250);
         };
         poll();
@@ -139,12 +128,5 @@ export const readSitePage = async (
     `,
     storage: { cookies },
   });
-  if (typeof result !== "string") {
-    throw new Error(`Temple Scan: the page did not load its data in time: ${url}`);
-  }
-  try {
-    return JSON.parse(result) as unknown;
-  } catch (error) {
-    throw new Error(`Temple Scan: could not read the page data for ${url}`, { cause: error });
-  }
+  return JSON.parse(result as string) as string[];
 };

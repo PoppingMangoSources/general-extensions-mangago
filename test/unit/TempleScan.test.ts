@@ -6,7 +6,13 @@ import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
-import { ContentRating, type Request, type Response, type SourceManga } from "@paperback/types";
+import {
+  ContentRating,
+  type Chapter,
+  type Request,
+  type Response,
+  type SourceManga,
+} from "@paperback/types";
 
 const SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -37,8 +43,22 @@ const hook = registerHooks({
 });
 const { TempleScan } = await import("../../src/TempleScan/main");
 const { TempleScanInterceptor } = await import("../../src/TempleScan/network");
-const { parseChapters, parseFeatured, parseLatestUpdates, parseMangaDetails, toSearchResultItem } =
-  await import("../../src/TempleScan/parsers");
+const { DISCOVER_SECTIONS } = await import("../../src/TempleScan/models");
+const {
+  parseCatalog,
+  parseChapters,
+  parseFeatured,
+  parseHomeRow,
+  parseLatestUpdates,
+  parseMangaDetails,
+  parseNovelChapter,
+  parseNovels,
+  parseTopPicksSections,
+  parseTopPicksShelf,
+  parseTrending,
+  toCarouselItem,
+  toSearchResultItem,
+} = await import("../../src/TempleScan/parsers");
 hook.deregister();
 
 const sourceManga: SourceManga = {
@@ -221,4 +241,173 @@ void test("pages send a browser's headers and images only the referer", async ()
       "user-agent": SAFARI,
     });
   assert.deepEqual(await headersFor("https://covers.example/a.jpg"), { "user-agent": SAFARI });
+});
+
+// The site streams its data as pieces of one text, cut anywhere.
+const appPage = (data: string) => {
+  const cut = Math.floor(data.length / 2);
+  return [data.slice(0, cut), data.slice(cut)]
+    .map((piece) => `<script>self.__next_f.push(${JSON.stringify([1, piece])})</script>`)
+    .join("");
+};
+
+void test("the home page keeps the site's order, with novels last", () => {
+  assert.deepEqual(
+    DISCOVER_SECTIONS.map(({ title }) => title),
+    [
+      "Featured",
+      "Trending Series",
+      "One Shot",
+      "Latest Updates",
+      "New Series",
+      "Staff Picks",
+      "Top Picks",
+      "Novels",
+    ],
+  );
+});
+
+void test("One Shot and Staff Picks rows read their own cards", () => {
+  const card = (id: string, facts: string) =>
+    `<div role="listitem"><a href="/comic/${id}"><img src="${resized(`https://media.templecomic.com/file/covers/${id}.webp`)}"><img src="/logo.png"><h3><span>${id}</span></h3>${facts}</a></div>`;
+  const html = `
+    <section aria-labelledby="one-shots-heading">${card("shot", '<span title="Views">33.9K Views</span><span title="Chapters"><span>8<span> Chapters</span></span></span>')}</section>
+    <section aria-labelledby="staff-picks-heading">${card("pick", '<span title="Chapters">28 Chapters</span><span title="Rating out of 5">4.5</span>')}</section>`;
+  const rows = ["one-shots-heading", "staff-picks-heading"].map((id) =>
+    parseHomeRow(html, id).map((item) =>
+      item.type === "simpleCarouselItem"
+        ? [item.mangaId, item.title, item.subtitle, item.imageUrl]
+        : [],
+    ),
+  );
+  assert.deepEqual(rows, [
+    [["shot", "shot", "8 Chs", "https://media.templecomic.com/file/covers/shot.webp"]],
+    [["pick", "pick", "28 Chs • ★ 4.5", "https://media.templecomic.com/file/covers/pick.webp"]],
+  ]);
+});
+
+void test("Top Picks chips open the site's own shelves", () => {
+  const cover = "https://media.templecomic.com/file/covers/a.webp";
+  const html = appPage(
+    `7d:["$","$L8a",null,{"data":${JSON.stringify({
+      cards: [
+        { href: "/comic/a", title: 'A "quoted" ] title', views: 52_941_692, cover },
+        { href: "/comic/b", title: "B", views: 900, cover },
+      ],
+      shelves: [
+        { key: "all", label: "All", picks: [0, 1] },
+        { key: "harem", label: "Harem", picks: [1] },
+      ],
+    })}}]\n`,
+  );
+  assert.deepEqual(parseTopPicksSections(html), [
+    {
+      type: "genresCarouselItem",
+      name: "All",
+      searchQuery: { title: "", metadata: { topPicks: "all" } },
+    },
+    {
+      type: "genresCarouselItem",
+      name: "Harem",
+      searchQuery: { title: "", metadata: { topPicks: "harem" } },
+    },
+  ]);
+  assert.deepEqual(
+    parseTopPicksShelf(html, "all").map(({ mangaId, title, subtitle }) => [
+      mangaId,
+      title,
+      subtitle,
+    ]),
+    [
+      ["a", 'A "quoted" ] title', "▶︎ 52.9M"],
+      ["b", "B", "▶︎ 900"],
+    ],
+  );
+  assert.deepEqual(
+    parseTopPicksShelf(html, "harem").map(({ mangaId }) => mangaId),
+    ["b"],
+  );
+});
+
+void test("a trending chip reads its own list", () => {
+  const entry = (slug: string, views: Record<string, number>) => ({
+    title: slug.toUpperCase(),
+    series_slug: slug,
+    series_type: "Comic",
+    thumbnail: "https://media.templecomic.com/file/covers/a.webp",
+    ...views,
+  });
+  const html = appPage(
+    `88:["$","$L8d",null,{"data":${JSON.stringify({
+      dayRes: [entry("today", { day_views: 5231 })],
+      weekRes: [entry("week", { week_views: 1 })],
+      mensualRes: [entry("month", { month_views: 638_015 })],
+    })}}]\n`,
+  );
+  assert.deepEqual(
+    (["day", "month"] as const).map((range) =>
+      parseTrending(html, range).map(({ mangaId, subtitle }) => [mangaId, subtitle]),
+    ),
+    [[["today", "▶︎ 5.2K"]], [["month", "▶︎ 638K"]]],
+  );
+});
+
+void test("the catalog and the novels come from the page's data", () => {
+  const thumbnail = "https://media.templecomic.com/file/covers/a.webp";
+  const catalog = parseCatalog(
+    appPage(
+      `2:[{"title":"Not a series","slug":"x"}]\n13:["$","$L77",null,{"_d":${JSON.stringify([
+        { title: "A \\ B", series_slug: "a-b", series_type: "Comic", thumbnail, total_views: 5 },
+      ])}}]\n`,
+    ),
+  );
+  assert.equal(catalog?.[0].series_slug, "a-b");
+  assert.equal(parseCatalog(appPage("2:[]\n")), undefined);
+
+  const [novel] = parseNovels(
+    appPage(
+      `7c:["$","$L83",null,{"series":${JSON.stringify([
+        {
+          title: "Wild Night (novel)",
+          series_slug: "wild-night-novel",
+          series_type: "Novel",
+          thumbnail,
+          Chapter: [chapter("chapter-23", "Chapter 23")],
+        },
+      ])}}]\n`,
+    ),
+  );
+  const item = toCarouselItem(novel);
+  assert.equal(item.type === "simpleCarouselItem" && item.subtitle, "Ch. 23 • Novel");
+  assert.equal(novel.update_chapter, "2026-12-23T23:51:43.845Z");
+});
+
+void test("a novel is marked as one and its chapter is served as XHTML", () => {
+  const details = parseMangaDetails(
+    `<script type="application/ld+json">{"@type":"Book","name":"Wild Night (novel)"}</script>`,
+    "wild-night-novel",
+  );
+  assert.equal(details.mangaInfo.primaryTitle, "Wild Night (novel)");
+  assert.equal(details.mangaInfo.contentType, "novel");
+  assert.equal(details.mangaInfo.isWebtoon, false);
+
+  const novelChapter: Chapter = {
+    chapterId: "chapter-1",
+    sourceManga: details,
+    langCode: "en",
+    chapNum: 1,
+  };
+  assert.deepEqual(
+    parseNovelChapter(
+      `<main><article class="novel-prose"><p dir="ltr">&lt;02&gt;&nbsp;One<br>two</p><script>ad()</script></article></main>`,
+      novelChapter,
+    ),
+    {
+      type: "html",
+      id: "chapter-1",
+      mangaId: "wild-night-novel",
+      html: `<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body><p dir="ltr">&lt;02&gt;&#xa0;One<br/>two</p></body></html>`,
+    },
+  );
+  assert.equal(parseNovelChapter("<main></main>", novelChapter), undefined);
 });
