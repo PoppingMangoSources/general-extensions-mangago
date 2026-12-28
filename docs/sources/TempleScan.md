@@ -7,7 +7,7 @@ sources:
   - code: src/TempleScan/
   - code: test/unit/TempleScan.test.ts
   - ext: https://templecomic.com
-verified_at: 496ba5e4
+verified_at: dccf017e
 ---
 
 ## Move to templecomic.com (2026-12-28, alpha.34)
@@ -42,6 +42,9 @@ New Series and Novels.
 - Trending (`{"dayRes":…,"weekRes":…,"mensualRes":…}`), Top Picks (`cards`, and `shelves` listing card
   positions for each chip) and the catalog are read from the `self.__next_f.push` scripts. They used
   to need a WebView; nothing does now.
+- Ratings are not in the trending or new series rows. Each home section has its own
+  `"details":{"<slug>":{"rating":…}}` list, and they differ in what else they hold, so all of them are
+  merged. They covered every trending title and the 15 newest series; older ones show no rating.
 - One Shot and Staff Picks are read from the cards under `one-shots-heading` and
   `staff-picks-heading`. Staff Picks held one title when checked.
 - `/novels` listed one title, Wild Night (novel). Novels are not in the `/comics` catalog, so search

@@ -347,13 +347,13 @@ void test("a trending chip reads its own list", () => {
       dayRes: [entry("today", { day_views: 5231 })],
       weekRes: [entry("week", { week_views: 1 })],
       mensualRes: [entry("month", { month_views: 638_015 })],
-    })}}]\n`,
+    })},"details":{"today":{"rating":4.6333,"chapters":141},"month":{"rating":null}}}]\n`,
   );
   assert.deepEqual(
     (["day", "month"] as const).map((range) =>
       parseTrending(html, range).map(({ mangaId, subtitle }) => [mangaId, subtitle]),
     ),
-    [[["today", "▶︎ 5.2K"]], [["month", "▶︎ 638K"]]],
+    [[["today", "★ 4.6 • ▶︎ 5.2K"]], [["month", "▶︎ 638K"]]],
   );
 });
 
@@ -512,5 +512,30 @@ void test("the search form keeps ids the app accepts and leaves unset filters ou
       new TempleScanAdvancedSearchForm({ title: "", metadata: {} }).getSearchQueryMetadata(),
     ),
     [],
+  );
+});
+
+void test("New Series shows the latest chapter with the home page's rating", async () => {
+  const series = ["new", "unrated"].map((slug) => ({
+    title: slug,
+    series_slug: slug,
+    series_type: "Comic",
+    thumbnail: "https://media.templecomic.com/file/covers/a.webp",
+    latest: { name: "Chapter 9" },
+  }));
+  serve({
+    "https://templecomic.com/comics": appPage(`13:[${JSON.stringify(series)}]\n`),
+    "https://templecomic.com/": appPage(
+      `1:["$",{"details":{"other":{"altTitle":"{","rating":2}}}]\n2:["$",{"details":{"new":{"altTitle":"x","rating":4.5,"chapters":10}}}]\n`,
+    ),
+  });
+  const section = DISCOVER_SECTIONS.find(({ id }) => id === "new-series");
+  assert.ok(section);
+  await TempleScan.cloudflareBypassCompleted({ url: "", method: "GET" }, [], {});
+  const { items } = await TempleScan.getDiscoverSectionItems(section, undefined);
+  await TempleScan.cloudflareBypassCompleted({ url: "", method: "GET" }, [], {});
+  assert.deepEqual(
+    items.map((item) => item.type === "simpleCarouselItem" && item.subtitle),
+    ["Ch. 9 • ★ 4.5", "Ch. 9"],
   );
 });

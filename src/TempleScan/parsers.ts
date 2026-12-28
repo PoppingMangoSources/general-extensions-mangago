@@ -205,6 +205,20 @@ const sliceValue = <T>(data: string, marker: RegExp): T | undefined => {
   return undefined;
 };
 
+// Ratings sit apart from the rows they belong to, in one list by slug for each home section.
+export const parseRatings = (html: string): Record<string, number | undefined> => {
+  const data = readAppData(html);
+  const lists = [...data.matchAll(/"details":\{"/g)].map(
+    ({ index }) =>
+      sliceValue<Record<string, { rating?: number | null }>>(data.slice(index), /"details":/) ?? {},
+  );
+  return Object.fromEntries(
+    lists
+      .flatMap((list) => Object.entries(list))
+      .flatMap(([slug, { rating }]) => (rating ? [[slug, Number(rating.toFixed(1))]] : [])),
+  ) as Record<string, number | undefined>;
+};
+
 const SERIES_LIST_REGEX = /\[\{"title":"(?:[^"\\]|\\.)*","series_slug":/;
 
 export const parseCatalog = (html: string): BrowseSeries[] | undefined =>
@@ -240,7 +254,7 @@ export const sortSeries = (series: BrowseSeries[], sort: string | undefined): Br
 const novelLabel = (series: BrowseSeries): string | undefined =>
   series.series_type === "Novel" ? "Novel" : undefined;
 
-export const toCarouselItem = (series: BrowseSeries): DiscoverSectionItem => ({
+export const toCarouselItem = (series: BrowseSeries, rating?: number): DiscoverSectionItem => ({
   type: "simpleCarouselItem",
   mangaId: series.series_slug,
   title: series.title.trim(),
@@ -248,6 +262,7 @@ export const toCarouselItem = (series: BrowseSeries): DiscoverSectionItem => ({
   subtitle: formatListingSubtitle({
     chapter: parseNumber(series.latest?.name),
     type: novelLabel(series),
+    rating,
   }),
   contentRating: ContentRating.ADULT,
 });
@@ -406,13 +421,19 @@ export const toTrendingSections = (): DiscoverSectionItem[] =>
 export const parseTrending = (html: string, range: TrendingRange): SearchResultItem[] => {
   const list = TRENDING_RANGES.find(({ id }) => id === range)?.list ?? "";
   const lists = sliceValue<Record<string, unknown>>(readAppData(html), /\{"dayRes":/);
+  const ratings = parseRatings(html);
   return toHomeEntries(lists?.[list]).map(({ slug, title, fields }) => {
     const views = fields[`${range}_views`];
     return {
       mangaId: slug,
       title,
       imageUrl: text(fields.thumbnail) ?? "",
-      subtitle: formatListingSubtitle({ views: typeof views === "number" ? views : undefined }),
+      subtitle: [
+        formatListingSubtitle({ rating: ratings[slug] }),
+        formatListingSubtitle({ views: typeof views === "number" ? views : undefined }),
+      ]
+        .filter(Boolean)
+        .join(" • "),
       contentRating: ContentRating.ADULT,
     };
   });

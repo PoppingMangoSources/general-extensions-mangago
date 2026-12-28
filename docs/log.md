@@ -107,3 +107,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-28: TempleScan (alpha.35) follows the site's home order with One Shot, Staff Picks and Top Picks chips, reads novels, and needs a WebView only for comic pages.
 - 2026-12-28: TempleScan (alpha.36) asks the site's images endpoint for comic pages, so it no longer uses a WebView, and adds genre, type and title options. A chosen status no longer hides novels.
 - 2026-12-28: TempleScan (alpha.37) shows Novels above Top Picks.
+- 2026-12-28: TempleScan (alpha.38) shows ratings on Trending and New Series.

@@ -46,6 +46,7 @@ import {
   parseMangaDetails,
   parseNovelChapter,
   parseNovels,
+  parseRatings,
   parseReaderToken,
   parseTopPicksSections,
   parseTopPicksShelf,
@@ -173,7 +174,7 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
       case SECTIONS.TOP_PICKS:
         return { items: parseTopPicksSections(await this.getHomeHtml()) };
       case SECTIONS.NOVELS:
-        return { items: (await this.getNovels()).map(toCarouselItem) };
+        return { items: (await this.getNovels()).map((novel) => toCarouselItem(novel)) };
       default:
         return { items: [] };
     }
@@ -267,9 +268,17 @@ class TempleScanExtension implements ExtensionImpl<typeof TempleScanConfig> {
     metadata: PageMetadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
     const page = metadata?.page ?? 1;
-    const sorted = sortSeries(await this.getDirectory(), "created");
+    // The home page rates only the newest series.
+    const [directory, homeHtml] = await Promise.all([
+      this.getDirectory(),
+      page === 1 ? this.getHomeHtml() : "",
+    ]);
+    const sorted = sortSeries(directory, "created");
+    const ratings = parseRatings(homeHtml);
     return {
-      items: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(toCarouselItem),
+      items: sorted
+        .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+        .map((series) => toCarouselItem(series, ratings[series.series_slug])),
       metadata: page * PAGE_SIZE < sorted.length ? { page: page + 1 } : undefined,
     };
   }
