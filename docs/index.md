@@ -27,11 +27,11 @@ this wiki's own rules are in [AGENTS.md](AGENTS.md).
 - [RokariComics](sources/RokariComics.md): direct reader routes while preserving saved chapter IDs.
 - [Swarm](sources/Swarm.md): period feeds, languages, upload versions and comic/novel reading.
 - [TempleScan](sources/TempleScan.md): the templecomic.com rebuild, home sections, novels and image headers.
-- [Toonkotsu](sources/Toonkotsu.md): the rebuilt site's API, legacy id redirects, SVG page stitching.
+- [Toonkotsu](sources/Toonkotsu.md): the rebuilt site's API, legacy id redirects, tall SVG pages drawn in a WebView.
 - [ValirScans](sources/ValirScans.md): Flight reader props, access flags and chapter images.
 - [VyManga](sources/VyManga.md): refreshing expiring chapter links without changing library IDs.
 - [XCOMIC](sources/XCOMIC.md): edition merging, server deduplication and complete chapter lists.
-- [YaoiMe](sources/YaoiMe.md): live filters, complete ranking lists, chapter variants and reader keys.
+- [YaoiMe](sources/YaoiMe.md): the signed reader API, one-request home, image addresses the limiter misses, filters and chapter variants.
 
 - [Cocomic](sources/Cocomic.md): redesigned home, details and reader.
 

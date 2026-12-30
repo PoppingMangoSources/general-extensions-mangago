@@ -2,7 +2,6 @@
 /* Copyright © 2026 Inkdex */
 
 import {
-  BasicRateLimiter,
   CloudflareError,
   CookieStorageInterceptor,
   type AdvancedSearchForm,
@@ -31,38 +30,36 @@ import {
   getVisibleSections,
 } from "./forms";
 import {
-  DOMAIN,
+  GENRES,
   SECTION_DEFINITIONS,
   SECTIONS,
   SORT_OPTIONS,
-  STATE_KEYS,
   type MangaCard,
   type PageMetadata,
-  type SealKey,
   type SearchMetadata,
   type SearchFilters,
+  type SectionId,
+  type TriState,
 } from "./models";
 import {
   YaoiMeInterceptor,
+  YaoiMeRateLimiter,
   fetchBrowsePage,
   fetchDiscoverPage,
   fetchFiltersPage,
-  fetchChapterPage,
   fetchHomePage,
+  fetchReaderChapter,
   fetchSeriesPage,
-  fetchSealKey,
 } from "./network";
 import {
   hasNextPage,
   parseBrowseCards,
-  decryptPageList,
   parseChapters,
   parseSearchFilters,
   parseLinkedMangaId,
   parseHomeCards,
   parseMangaDetails,
   parseMangaId,
-  parseReaderPage,
   toFeaturedItem,
   toGenreItem,
   toLatestItem,
@@ -70,21 +67,22 @@ import {
   toSearchResult,
   toPageUrls,
   toSimpleItem,
-  type ReaderPage,
+  toTagId,
 } from "./parsers";
 import type YaoiMeConfig from "./pbconfig";
+import { unsealPages } from "./utils";
 
 class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
-  private rateLimiter = new BasicRateLimiter("rateLimiter", {
+  private rateLimiter = new YaoiMeRateLimiter("rateLimiter", {
     numberOfRequests: 5,
     bufferInterval: 2,
     ignoreImages: true,
   });
   private cookieStorageInterceptor = new CookieStorageInterceptor({ storage: "stateManager" });
-  private interceptor = new YaoiMeInterceptor("main", getPreferences, getSectionOrder);
+  private interceptor = new YaoiMeInterceptor("main");
   private homePromise?: Promise<CheerioAPI>;
   private filtersPromise?: Promise<SearchFilters>;
-  private sealKeyPromise?: Promise<string>;
+  private openedTitle?: { mangaId: string; page: CheerioAPI };
 
   async initialise(): Promise<void> {
     this.rateLimiter.registerInterceptor();
@@ -97,8 +95,6 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
     cookies: Cookie[],
     _localStorage: Record<string, string>,
   ): Promise<void> {
-    // The reader's human check is passed in the site's own session, so every cookie is kept, not
-    // only the Cloudflare clearance.
     for (const cookie of cookies) {
       if (cookie.expires && cookie.expires.getTime() <= Date.now()) continue;
       this.cookieStorageInterceptor.setCookie(cookie);
@@ -109,6 +105,7 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
   private clearMemos = (): void => {
     this.homePromise = undefined;
     this.filtersPromise = undefined;
+    this.openedTitle = undefined;
   };
 
   async getSettingsForm(): Promise<Form> {
@@ -130,57 +127,58 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
   ): Promise<PagedResults<DiscoverSectionItem>> {
     switch (section.id) {
       case SECTIONS.GENRES:
-        return { items: (await this.getSearchFilters()).genres.map(toGenreItem) };
+        return { items: GENRES.map(toGenreItem) };
       case SECTIONS.POPULAR:
-        return this.getHomeSectionItems("Popular updates", (card) => [toFeaturedItem(card)]);
-      case SECTIONS.BINGE:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [toProminentItem(card)]);
-      case SECTIONS.TRENDING:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [toSimpleItem(card)]);
-      case SECTIONS.TOP_RATED:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [toSimpleItem(card)]);
+        return this.getHomeRow(section.id, metadata, (card) => [toFeaturedItem(card)]);
       case SECTIONS.LATEST:
-        return this.getHomeSectionItems("Latest releases", (card) => {
+        return this.getHomeRow(section.id, metadata, (card) => {
           const item = toLatestItem(card);
           return item ? [item] : [];
         });
       case SECTIONS.BOOKMARKED:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [
-          toFeaturedItem(card, true),
-        ]);
+        return this.getHomeRow(section.id, metadata, (card) => [toFeaturedItem(card, true)]);
+      case SECTIONS.BINGE:
       case SECTIONS.HIDDEN_GEMS:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [toProminentItem(card)]);
+        return this.getHomeRow(section.id, metadata, (card) => [toProminentItem(card)]);
+      case SECTIONS.TRENDING:
+      case SECTIONS.TOP_RATED:
       case SECTIONS.TALKED:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [toSimpleItem(card)]);
       case SECTIONS.RISING:
-        return this.getRankingSectionItems(section.id, metadata, (card) => [toSimpleItem(card)]);
+        return this.getHomeRow(section.id, metadata, (card) => [toSimpleItem(card)]);
       default:
         return { items: [] };
     }
   }
 
-  // Every row comes from the one home page, shared by the sections loading together.
-  private async getHomeSectionItems(
-    heading: string,
-    toItems: (card: MangaCard) => DiscoverSectionItem[],
-  ): Promise<PagedResults<DiscoverSectionItem>> {
-    const $ = await (this.homePromise ??= fetchHomePage().catch((error: unknown) => {
-      this.homePromise = undefined;
-      throw error;
-    }));
-    return { items: parseHomeCards($, heading).flatMap(toItems) };
-  }
-
-  private async getRankingSectionItems(
-    section: string,
+  // Every row starts from the one home page, shared by the sections loading together, and carries on
+  // with its own full list. Latest has the browse list for that, and popular has none.
+  private async getHomeRow(
+    section: SectionId,
     metadata: PageMetadata | undefined,
     toItems: (card: MangaCard) => DiscoverSectionItem[],
   ): Promise<PagedResults<DiscoverSectionItem>> {
+    if (!metadata) {
+      const $ = await (this.homePromise ??= fetchHomePage().catch((error: unknown) => {
+        this.homePromise = undefined;
+        throw error;
+      }));
+      const cards = parseHomeCards($, section);
+      const items = cards.flatMap(toItems);
+      if (section === SECTIONS.POPULAR) return { items };
+      if (cards.length) {
+        return { items, metadata: { page: 1, shown: cards.map((card) => card.mangaId) } };
+      }
+    }
     const page = metadata?.page ?? 1;
-    const $ = await fetchDiscoverPage(section, page);
+    const $ = await (section === SECTIONS.LATEST
+      ? fetchBrowsePage(page, "", this.withPreferences(), SORT_OPTIONS[0].id)
+      : fetchDiscoverPage(section, page));
+    const shown = metadata?.shown ?? [];
     return {
-      items: parseBrowseCards($).flatMap(toItems),
-      ...(hasNextPage($, page) ? { metadata: { page: page + 1 } } : {}),
+      items: parseBrowseCards($)
+        .filter((card) => !shown.includes(card.mangaId))
+        .flatMap(toItems),
+      ...(hasNextPage($, page) ? { metadata: { page: page + 1, shown } } : {}),
     };
   }
 
@@ -208,27 +206,44 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
   ): Promise<PagedResults<SearchResultItem>> {
     const pasted = await this.resolveUrlQuery(query.title);
     if (pasted) return pasted;
-    const preferences = getPreferences();
-    const searchMetadata: SearchMetadata = {
-      languages: preferences.chapterLanguages,
-      ratings: preferences.contentRatings,
-      types: preferences.contentTypes,
-      ...query.metadata,
-      tags: {
-        ...Object.fromEntries(preferences.hiddenTags.map((tag) => [tag, "excluded"] as const)),
-        ...query.metadata?.tags,
-      },
-    };
     const page = metadata?.page ?? 1;
     const $ = await fetchBrowsePage(
       page,
       query.title,
-      searchMetadata,
+      this.withPreferences(query.metadata),
       sortingOption?.id ?? SORT_OPTIONS[0].id,
     );
     return {
       items: parseBrowseCards($).map(toSearchResult),
       ...(hasNextPage($, page) ? { metadata: { page: page + 1 } } : {}),
+    };
+  }
+
+  private withPreferences(metadata?: SearchMetadata): SearchMetadata {
+    const preferences = getPreferences();
+    // What the settings hide stays out of a search, unless the search asks for it by name.
+    const excluded = (ids: string[], chosen: TriState = {}): TriState => {
+      const named = Object.keys(chosen).map((id) => id.toLowerCase());
+      const hidden = ids.filter((id) => !named.includes(id.toLowerCase()));
+      return { ...Object.fromEntries(hidden.map((id) => [id, "excluded"] as const)), ...chosen };
+    };
+    // A genre typed among the hidden tags filters on the genre parameter.
+    const hiddenTags = preferences.hiddenTags.map((name) => toTagId(name).toLowerCase());
+    const hiddenGenres = GENRES.map(({ id }) => id).filter(
+      (id) => preferences.hiddenGenres.includes(id) || hiddenTags.includes(id.toLowerCase()),
+    );
+    return {
+      languages: preferences.chapterLanguages,
+      ratings: preferences.contentRatings,
+      types: preferences.contentTypes,
+      ...metadata,
+      genres: excluded(hiddenGenres, metadata?.genres),
+      tags: excluded(
+        preferences.hiddenTags
+          .map(toTagId)
+          .filter((id) => !GENRES.some((genre) => genre.id.toLowerCase() === id.toLowerCase())),
+        metadata?.tags,
+      ),
     };
   }
 
@@ -264,13 +279,20 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
-    return parseMangaDetails(await fetchSeriesPage(mangaId), mangaId);
+    // The page holds the chapters too, and the app asks for those next.
+    const page = await fetchSeriesPage(mangaId);
+    this.openedTitle = { mangaId, page };
+    return parseMangaDetails(page, mangaId);
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
     const preferences = getPreferences();
+    const opened = this.openedTitle;
+    this.openedTitle = undefined;
     return parseChapters(
-      await fetchSeriesPage(sourceManga.mangaId),
+      await (opened?.mangaId === sourceManga.mangaId
+        ? opened.page
+        : fetchSeriesPage(sourceManga.mangaId)),
       sourceManga,
       preferences.chapterLanguages,
       preferences.deduplicateChapters,
@@ -278,6 +300,7 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
   }
 
   async processTitlesForUpdates(updateManager: UpdateManager): Promise<void> {
+    this.openedTitle = undefined;
     const [first] = updateManager.getQueuedItems();
     if (!first) return;
     try {
@@ -288,52 +311,17 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
   }
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    const reader = parseReaderPage(await fetchChapterPage(chapter.chapterId));
-    let hashes = reader.hashes.filter(Boolean);
-    if (reader.sealed) {
-      try {
-        hashes = await decryptPageList(reader.sealed, await this.getSealKey(reader));
-      } catch (error) {
-        if (error instanceof CloudflareError) throw error;
-        // A kept key can predate a deploy that reused the build id, so the scripts are read again.
-        try {
-          hashes = await decryptPageList(reader.sealed, await this.getSealKey(reader, true));
-        } catch (retryError) {
-          if (retryError instanceof CloudflareError) throw retryError;
-          throw new Error(`Could not decrypt the page list for chapter ${chapter.chapterId}.`, {
-            cause: retryError,
-          });
-        }
-      }
-      if (!hashes.length)
-        throw new Error(`The page list for chapter ${chapter.chapterId} is empty.`);
+    const { pages, sealed } = await fetchReaderChapter(chapter.chapterId);
+    const hashes = sealed ? await unsealPages(sealed) : pages.map(({ hash }) => hash ?? "");
+    // A gap would read as a page the chapter never had.
+    if (!pages.length || hashes.length !== pages.length || hashes.some((hash) => !hash)) {
+      throw new Error("yaoi.me did not return every page of this chapter.");
     }
-    if (hashes.length) {
-      return {
-        id: chapter.chapterId,
-        mangaId: chapter.sourceManga.mangaId,
-        pages: toPageUrls(hashes),
-      };
-    }
-    // The site leaves the page list out until the reader's human check has been passed, which only
-    // happens in a browser, so the chapter is opened there.
-    throw new CloudflareError({
-      url: `${DOMAIN}${chapter.chapterId}`,
-      method: "GET",
-      headers: { "user-agent": await Application.getDefaultUserAgent() },
-    });
-  }
-
-  // The key is kept per build so it is read from the site's scripts once per deploy, not per chapter.
-  private async getSealKey(reader: ReaderPage, refresh = false): Promise<string> {
-    const stored = Application.getState(STATE_KEYS.SEAL_KEY) as SealKey | undefined;
-    if (!refresh && reader.build && stored?.build === reader.build) return stored.key;
-    const key = await (this.sealKeyPromise ??= fetchSealKey(reader.scripts).finally(() => {
-      this.sealKeyPromise = undefined;
-    }));
-    if (reader.build)
-      Application.setState({ build: reader.build, key } satisfies SealKey, STATE_KEYS.SEAL_KEY);
-    return key;
+    return {
+      id: chapter.chapterId,
+      mangaId: chapter.sourceManga.mangaId,
+      pages: toPageUrls(pages, hashes),
+    };
   }
 }
 

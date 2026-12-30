@@ -16,7 +16,7 @@ import {
 } from "../../src/YaoiMe/parsers";
 registerHooks({
   load(url, context, nextLoad) {
-    if (/\/src\/YaoiMe\/(forms|network)\.ts$/.test(url))
+    if (url.endsWith("/src/YaoiMe/forms.ts"))
       return {
         format: "module",
         shortCircuit: true,
@@ -43,7 +43,7 @@ void test("coverless Latest cards keep a verified image fallback rather than bre
   const $ = cheerio.load(
     `<div class="section-head"><h2>Latest releases</h2></div><div>${rows}</div>`,
   );
-  const cards = parseHomeCards($, "Latest releases");
+  const cards = parseHomeCards($, "latest");
   assert.equal(cards.length, 31);
   const items = cards.map(toLatestItem);
   assert.ok(items.every((item) => item && /^https?:\/\//.test(item.imageUrl)));
@@ -207,7 +207,8 @@ void test("YaoiMe request routing and retry behavior", async (t) => {
             failHome = false;
             throw new Error("home connection failed");
           }
-          body = `<div class="section-head"><h2>Popular updates</h2></div><div><a href="/series/80778/name" title="Name"><img src="/i/c/cover"></a></div>`;
+          body = `<div class="section-head"><h2>Popular updates</h2></div><div><a href="/series/80778/name" title="Name"><img src="/i/c/cover"></a></div>
+            <div class="section-head"><h2>Trending now</h2></div><div>${card.replaceAll("80778", "1")}</div>`;
         } else if (url.includes("/chapter/")) {
           body = '<a href="/series/80778/name">Name</a>';
         } else if (url.includes("/series/")) {
@@ -256,18 +257,6 @@ void test("YaoiMe request routing and retry behavior", async (t) => {
   const cleared = new globalThis.URL(requests.at(-1)!);
   for (const key of ["langs", "type", "content"])
     assert.equal(cleared.searchParams.has(key), false);
-  const trending = await YaoiMe.getDiscoverSectionItems(
-    SECTION_DEFINITIONS[SECTIONS.TRENDING],
-    undefined,
-  );
-  assert.match(requests.at(-1)!, /^https:\/\/yaoi.me\/discover\/trending/);
-  assert.deepEqual(trending.metadata, { page: 2 });
-  const lastPage = await YaoiMe.getDiscoverSectionItems(
-    SECTION_DEFINITIONS[SECTIONS.TRENDING],
-    trending.metadata,
-  );
-  assert.match(requests.at(-1)!, /page=2/);
-  assert.equal("metadata" in lastPage, false);
   await assert.rejects(
     YaoiMe.getDiscoverSectionItems(SECTION_DEFINITIONS[SECTIONS.POPULAR], undefined),
     /home connection failed/,
@@ -277,6 +266,27 @@ void test("YaoiMe request routing and retry behavior", async (t) => {
       .length,
     1,
   );
+  const trending = await YaoiMe.getDiscoverSectionItems(
+    SECTION_DEFINITIONS[SECTIONS.TRENDING],
+    undefined,
+  );
+  assert.equal(requests.at(-1), "https://yaoi.me/", "the row comes from the shared home page");
+  assert.deepEqual(trending.metadata, { page: 1, shown: ["/series/1/name"] });
+  const more = await YaoiMe.getDiscoverSectionItems(
+    SECTION_DEFINITIONS[SECTIONS.TRENDING],
+    trending.metadata,
+  );
+  assert.match(requests.at(-1)!, /^https:\/\/yaoi.me\/discover\/trending\?page=1/);
+  assert.deepEqual(more.metadata, { page: 2, shown: ["/series/1/name"] });
+  const lastPage = await YaoiMe.getDiscoverSectionItems(
+    SECTION_DEFINITIONS[SECTIONS.TRENDING],
+    more.metadata,
+  );
+  assert.match(requests.at(-1)!, /page=2/);
+  assert.equal("metadata" in lastPage, false);
+  // The home page has no rising row here, so the row's own list answers.
+  await YaoiMe.getDiscoverSectionItems(SECTION_DEFINITIONS[SECTIONS.RISING], undefined);
+  assert.match(requests.at(-1)!, /^https:\/\/yaoi.me\/discover\/rising/);
   for (const link of [
     "https://yaoi.me/series/80778/",
     "https://yaoi.me/chapter/80778/5461557/?x=1",

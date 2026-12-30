@@ -20,10 +20,13 @@ import {
   DEFAULT_LANGUAGES,
   DEFAULT_RATINGS,
   DEFAULT_TYPES,
+  GENRES,
   LANGUAGE_OPTIONS,
+  MAX_HIDDEN,
   SECTION_IDS,
   SECTION_OPTIONS,
   STATE_KEYS,
+  TITLE_LANGUAGE_OPTIONS,
   TYPE_OPTIONS,
   type Preferences,
   type SearchMetadata,
@@ -51,9 +54,17 @@ export const getPreferences = (): Preferences => ({
   ),
   contentRatings: storedSelection(STATE_KEYS.CONTENT_RATINGS, DEFAULT_RATINGS, DEFAULT_RATINGS),
   contentTypes: storedSelection(STATE_KEYS.CONTENT_TYPES, DEFAULT_TYPES, DEFAULT_TYPES),
+  hiddenGenres: storedSelection(
+    STATE_KEYS.HIDDEN_GENRES,
+    GENRES.map(({ id }) => id),
+    [],
+  ),
   hiddenTags:
     (Application.getState(STATE_KEYS.HIDDEN_TAGS) as string[] | undefined)?.filter(Boolean) ?? [],
   officialOnly: (Application.getState(STATE_KEYS.OFFICIAL_ONLY) as boolean | undefined) ?? false,
+  titleLanguage:
+    (Application.getState(STATE_KEYS.TITLE_LANGUAGE) as string | undefined) ??
+    TITLE_LANGUAGE_OPTIONS[0].id,
 });
 
 export const getSectionOrder = (): SectionId[] => {
@@ -122,7 +133,9 @@ export class YaoiMeSettingsForm extends Form {
   private chapterLanguages: string[];
   private contentRatings: string[];
   private contentTypes: string[];
+  private hiddenGenres: string[];
   private hiddenTags: string;
+  private titleLanguage: string;
   private officialOnly: boolean;
   private deduplicateChapters: boolean;
   private visibleSections: SectionId[];
@@ -136,7 +149,9 @@ export class YaoiMeSettingsForm extends Form {
     this.chapterLanguages = preferences.chapterLanguages;
     this.contentRatings = preferences.contentRatings;
     this.contentTypes = preferences.contentTypes;
+    this.hiddenGenres = preferences.hiddenGenres;
     this.hiddenTags = preferences.hiddenTags.join(", ");
+    this.titleLanguage = preferences.titleLanguage;
     this.officialOnly = preferences.officialOnly;
     this.deduplicateChapters = preferences.deduplicateChapters;
     this.visibleSections = visibleSections;
@@ -155,6 +170,18 @@ export class YaoiMeSettingsForm extends Form {
           onValueChange: Application.Selector(
             this as YaoiMeSettingsForm,
             "handleChapterLanguagesChange",
+          ),
+        }),
+        SelectRow("title_language", {
+          title: "Title Language",
+          layout: "flow",
+          value: [this.titleLanguage],
+          items: TITLE_LANGUAGE_OPTIONS,
+          minItemCount: 1,
+          maxItemCount: 1,
+          onValueChange: Application.Selector(
+            this as YaoiMeSettingsForm,
+            "handleTitleLanguageChange",
           ),
         }),
         SelectRow("content_types", {
@@ -179,6 +206,19 @@ export class YaoiMeSettingsForm extends Form {
           onValueChange: Application.Selector(
             this as YaoiMeSettingsForm,
             "handleContentRatingsChange",
+          ),
+        }),
+        SelectRow("hidden_genres", {
+          title: "Hidden Genres",
+          subtitle: `The site hides up to ${MAX_HIDDEN} genres and tags together.`,
+          layout: "list",
+          value: this.hiddenGenres,
+          items: GENRES,
+          minItemCount: 0,
+          maxItemCount: GENRES.length,
+          onValueChange: Application.Selector(
+            this as YaoiMeSettingsForm,
+            "handleHiddenGenresChange",
           ),
         }),
         InputRow("hidden_tags", {
@@ -248,6 +288,16 @@ export class YaoiMeSettingsForm extends Form {
   async handleContentRatingsChange(value: string[]): Promise<void> {
     this.contentRatings = value;
     this.save(STATE_KEYS.CONTENT_RATINGS, value);
+  }
+
+  async handleTitleLanguageChange(value: string[]): Promise<void> {
+    this.titleLanguage = value[0];
+    this.save(STATE_KEYS.TITLE_LANGUAGE, value[0]);
+  }
+
+  async handleHiddenGenresChange(value: string[]): Promise<void> {
+    this.hiddenGenres = value;
+    this.save(STATE_KEYS.HIDDEN_GENRES, value);
   }
 
   async handleHiddenTagsChange(value: string): Promise<void> {

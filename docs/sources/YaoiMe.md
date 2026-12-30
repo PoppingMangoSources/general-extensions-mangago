@@ -2,16 +2,46 @@
 title: YaoiMe
 type: subsystem
 created: 2026-11-02
-updated: 2026-11-09
+updated: 2026-12-30
 sources:
   - code: src/YaoiMe/parsers.ts
   - code: src/YaoiMe/forms.ts
+  - code: src/YaoiMe/network.ts
   - code: test/unit/YaoiMe.test.ts
+  - code: test/unit/YaoiMeReader.test.ts
   - ext: https://yaoi.me
 verified_at: pending
 ---
 
 # YaoiMe
+
+## How it asks the site, 2026-12-30
+
+> ⚠️ Covers (`/i/c/<hash>`) and pages (`/i/p/<hash>`) have no file extension, and `ignoreImages`
+> only skips addresses that end in one. Until alpha.12 every cover and page waited in the
+> five-per-two-seconds request limit, which made the whole source slow. `YaoiMeRateLimiter` skips
+> `/i/` addresses itself.
+
+- **Reader**: `/api/reader/chapter`, with the path and time signed by HMAC-SHA256. The page list
+  comes sealed with AES-GCM and `unsealPages` opens it. Until alpha.12 the source searched the site's
+  scripts for a key the site no longer exposes, so every chapter failed after several requests.
+  A chapter missing any page hash is an error rather than a short chapter, and the site's own
+  `error` text is shown.
+- **Home**: every row comes from one home request. The settings cookie's `home` list names the shown rows,
+  then the hidden ones with a leading `-`. More of a row loads `/discover/<id>` without the titles
+  already shown; Latest continues through `/browse` sorted by update, because `/discover/latest` is
+  a 404. Popular Updates has nothing more.
+- **Cookies**: Hidden Genres, Hidden Tags and Title Language are the site's own settings, sent as
+  its settings cookie on pages the site renders. Browse sends neutral hidden lists and its own
+  languages, since the cookie otherwise narrows a search a second time.
+- **Title page**: details and the chapter list are the same page, so the next `getChapters` reuses
+  the one details loaded. An update check drops it first.
+- **Genres** are a constant of 38; tags still load once from `/browse`.
+- An upload marked `d` was removed by the site and is skipped when another upload of it opens.
+
+The parsers and the page-list decryption were checked against saved live pages on 2026-12-30.
+Requests to the signed reader endpoint get a 403 from Cloudflare on this machine, so opening a
+chapter still needs a phone.
 
 ## Coverless cards
 
@@ -93,7 +123,8 @@ Each live listing returned 60 cards, compared with 16 in the corresponding home 
 are invented. Paging metadata is emitted only if the document supplies a next-page link.
 Popular Updates and Latest Releases keep the shared home response because the site provides no
 full listing link for those rows. A refresh now costs seven ranking requests plus one shared
-home request and a session-memoized taxonomy request, with no per-title requests.
+home request and a session-memoized taxonomy request, with no per-title requests. Alpha.12 replaced
+this: a refresh is one home request.
 
 ## Verification for alpha.11
 
@@ -101,5 +132,5 @@ All offline repository gates and eight YaoiMe regression tests passed. The gener
 passed initialise and sorting; filtered browse returned HTTP 403, blocking the dependent details,
 chapter-list and reader checks. Direct public-page checks independently verified the taxonomy,
 all seven ranking lists and Passion's aliases/chapter variants. Name chapter 5461557's reader
-manifest also decrypted to 35 pages using the current script key. This is not a device pass: the
+manifest also decrypted to 35 pages using the script key of that time, which the site has since removed. This is not a device pass: the
 tri-state list, clearing selections, View More and unnumbered chapter ordering need iPhone testing.

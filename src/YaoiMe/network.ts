@@ -2,6 +2,7 @@
 /* Copyright © 2026 Inkdex */
 
 import {
+  BasicRateLimiter,
   CloudflareError,
   PaperbackInterceptor,
   URL,
@@ -10,49 +11,33 @@ import {
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 
+import { getPreferences, getSectionOrder, getVisibleSections } from "./forms";
 import {
   CONTENT_RATING_OPTIONS,
   DOMAIN,
+  MAX_HIDDEN,
   SECTIONS,
   TYPE_OPTIONS,
-  type Preferences,
+  UNUSED_HOME_ROWS,
+  type ReaderChapter,
   type SearchMetadata,
 } from "./models";
-import { fromTagId, parseSealKey } from "./parsers";
+import { fromTagId } from "./parsers";
+import { signPath } from "./utils";
 
-const IMAGE_REGEX = /\.(?:avif|gif|jpe?g|jxl|png|svg|webp)(?:[/?#]|$)|\/i\/[cp]\//i;
+// Covers and pages have no file extension, so the shared limiter does not know them for images.
+const IMAGE_REGEX = /\/i\/[a-z]\//;
+
+export class YaoiMeRateLimiter extends BasicRateLimiter {
+  override async interceptRequest(request: Request): Promise<Request> {
+    return IMAGE_REGEX.test(request.url) ? request : super.interceptRequest(request);
+  }
+}
 
 export class YaoiMeInterceptor extends PaperbackInterceptor {
-  constructor(
-    id: string,
-    private readonly preferences: () => Preferences,
-    private readonly sectionOrder: () => string[],
-  ) {
-    super(id);
-  }
-
   override async interceptRequest(request: Request): Promise<Request> {
-    const preferences = this.preferences();
-    const settings = encodeURIComponent(
-      JSON.stringify({
-        chapterLangs: preferences.chapterLanguages,
-        hiddenRatings: CONTENT_RATING_OPTIONS.map(({ id }) => id).filter(
-          (id) => !preferences.contentRatings.includes(id),
-        ),
-        hiddenTags: preferences.hiddenTags,
-        hiddenTypes: TYPE_OPTIONS.map(({ id }) => id).filter(
-          (id) => !preferences.contentTypes.includes(id),
-        ),
-        home: this.sectionOrder().filter((id) => id !== SECTIONS.GENRES),
-        officialOnly: preferences.officialOnly,
-      }),
-    );
     return {
       ...request,
-      // The site's preferences go into the cookie jar beside the clearance the cookie store adds.
-      // An explicit cookie header replaces that jar, so the clearance never reached the site and
-      // every request was challenged again.
-      cookies: { ...request.cookies, "yf.adult": "1", "yf.settings": settings },
       headers: {
         ...request.headers,
         accept:
@@ -85,7 +70,8 @@ export class YaoiMeInterceptor extends PaperbackInterceptor {
       /(?:Just a moment|cf-chl-|_cf_chl_opt|siteKey.{0,16}0x4)/i.test(body)
     ) {
       throw new CloudflareError({
-        url: request.url,
+        // The check cannot be passed on an API address, only on a page.
+        url: request.url.startsWith(`${DOMAIN}/api/`) ? DOMAIN : request.url,
         method: request.method ?? "GET",
         headers: { "user-agent": await Application.getDefaultUserAgent() },
       });
@@ -94,22 +80,51 @@ export class YaoiMeInterceptor extends PaperbackInterceptor {
   }
 }
 
-export const fetchText = async (url: string): Promise<string> => {
-  const [response, buffer] = await Application.scheduleRequest({ url, method: "GET" });
+// The site reads its settings from this cookie. It goes into the cookie jar beside the clearance the
+// cookie store adds: a cookie header would replace that jar and every request be challenged again.
+const settingsCookie = (overrides: Record<string, string[]> = {}): string => {
+  const preferences = getPreferences();
+  const hidden = (options: { id: string }[], shown: string[]) =>
+    options.map(({ id }) => id).filter((id) => !shown.includes(id));
+  return encodeURIComponent(
+    JSON.stringify({
+      chapterLangs: preferences.chapterLanguages,
+      hiddenRatings: hidden(CONTENT_RATING_OPTIONS, preferences.contentRatings),
+      hiddenTags: [...preferences.hiddenGenres.map(fromTagId), ...preferences.hiddenTags]
+        .map((name) => name.toLowerCase())
+        .slice(0, MAX_HIDDEN),
+      hiddenTypes: hidden(TYPE_OPTIONS, preferences.contentTypes),
+      officialOnly: preferences.officialOnly,
+      titleLang: preferences.titleLanguage,
+      ...overrides,
+    }),
+  );
+};
+
+const fetchDocument = async (
+  url: string,
+  overrides?: Record<string, string[]>,
+): Promise<cheerio.CheerioAPI> => {
+  const [response, buffer] = await Application.scheduleRequest({
+    url,
+    method: "GET",
+    cookies: { "yf.adult": "1", "yf.settings": settingsCookie(overrides) },
+  });
   if (response.status === 404) throw new Error(`Content not found: ${url}`);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`Request failed with status ${response.status}: ${url}`);
   }
-  return Application.arrayBufferToUTF8String(buffer);
+  return cheerio.load(Application.arrayBufferToUTF8String(buffer));
 };
-
-const fetchDocument = async (url: string): Promise<cheerio.CheerioAPI> =>
-  cheerio.load(await fetchText(url));
 
 const values = (state: SearchMetadata["genres"], selected: "included" | "excluded"): string[] =>
   Object.entries(state ?? {})
     .filter(([, value]) => value === selected)
     .map(([id]) => fromTagId(id));
+
+// Naming every type or rating would leave out the titles the site has none for.
+const unlessAll = (selected: string[] | undefined, options: { id: string }[]) =>
+  selected?.length === options.length ? undefined : selected;
 
 export const browseUrl = (
   page: number,
@@ -133,9 +148,9 @@ export const browseUrl = (
     ["author", metadata.author],
     ["artist", metadata.artist],
     ["publisher", metadata.publisher],
-    ["type", metadata.types],
+    ["type", unlessAll(metadata.types, TYPE_OPTIONS)],
     ["status", metadata.statuses],
-    ["content", metadata.ratings],
+    ["content", unlessAll(metadata.ratings, CONTENT_RATING_OPTIONS)],
     ["demographic", metadata.demographics],
     ["yearFrom", metadata.yearFrom],
     ["yearTo", metadata.yearTo],
@@ -154,33 +169,69 @@ export const browseUrl = (
   return url.toString();
 };
 
+// A search says all of its own filters, so what the settings hide must not narrow it again.
+const browseSettings = (languages: string[] = []) => ({
+  chapterLangs: languages,
+  hiddenRatings: [],
+  hiddenTags: [],
+  hiddenTypes: [],
+});
+
 export const fetchFiltersPage = (): Promise<cheerio.CheerioAPI> =>
-  fetchDocument(`${DOMAIN}/browse`);
+  fetchDocument(`${DOMAIN}/browse`, browseSettings());
 
 export const fetchDiscoverPage = (section: string, page: number): Promise<cheerio.CheerioAPI> =>
   fetchDocument(
     new URL(`${DOMAIN}/discover/${section}`).setQueryItem("page", String(page)).toString(),
   );
 
-export const fetchHomePage = (): Promise<cheerio.CheerioAPI> => fetchDocument(`${DOMAIN}/`);
+// The rows wanted, in order, then the rest with a minus, which the site leaves out of the page.
+export const fetchHomePage = (): Promise<cheerio.CheerioAPI> => {
+  const visible = getVisibleSections();
+  const rows = getSectionOrder().filter((id) => id !== SECTIONS.GENRES);
+  return fetchDocument(`${DOMAIN}/`, {
+    home: [
+      ...rows.filter((id) => visible.includes(id)),
+      ...[...rows.filter((id) => !visible.includes(id)), ...UNUSED_HOME_ROWS].map((id) => `-${id}`),
+    ],
+  });
+};
 
 export const fetchBrowsePage = (
   page: number,
   query: string,
   metadata: SearchMetadata,
   sortingId: string,
-): Promise<cheerio.CheerioAPI> => fetchDocument(browseUrl(page, query, metadata, sortingId));
+): Promise<cheerio.CheerioAPI> =>
+  fetchDocument(browseUrl(page, query, metadata, sortingId), browseSettings(metadata.languages));
 
 export const fetchSeriesPage = (mangaId: string): Promise<cheerio.CheerioAPI> =>
   fetchDocument(`${DOMAIN}${mangaId}`);
 
-export const fetchChapterPage = (chapterId: string): Promise<string> =>
-  fetchText(`${DOMAIN}${chapterId}`);
-
-export const fetchSealKey = async (scripts: string[]): Promise<string> => {
-  for (const url of scripts) {
-    const key = parseSealKey(await fetchText(url));
-    if (key) return key;
+export const fetchReaderChapter = async (chapterId: string): Promise<ReaderChapter> => {
+  const [, , series, chapter] = chapterId.split("/");
+  const path = `/api/reader/chapter?s=${series}&c=${chapter}`;
+  const time = String(Date.now());
+  const [response, buffer] = await Application.scheduleRequest({
+    url: `${DOMAIN}${path}`,
+    method: "GET",
+    headers: {
+      accept: "application/json",
+      "x-yf-t": time,
+      "x-yf-s": await signPath(path, time),
+    },
+  });
+  let body: { chapter?: ReaderChapter; error?: string };
+  try {
+    body = JSON.parse(Application.arrayBufferToUTF8String(buffer)) as typeof body;
+  } catch {
+    body = {};
   }
-  throw new Error("The site's reader script no longer carries a page-list key.");
+  if (!body.chapter) {
+    // The site says in words why it refuses a chapter.
+    throw new Error(
+      `yaoi.me did not open this chapter: ${body.error ?? `status ${response.status}`}`,
+    );
+  }
+  return body.chapter;
 };

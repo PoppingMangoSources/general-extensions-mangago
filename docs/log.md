@@ -129,3 +129,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: AllManga (alpha.8) has the Aidoku source's home rows, sorts and filters, an author search, related titles and others by the author on the title page, and a human check page in its settings.
 - 2026-12-30: AllManga (alpha.9) shows the popular ranges as chips, opens the site's own tag lists, lists similar titles, drops the human check page from its settings, and opens its home page with 9 requests instead of 12.
 - 2026-12-30: Toonkotsu (alpha.41) draws tall pages one at a time, after reports that reading two chapters quickly closed the app.
+- 2026-12-30: Toonkotsu (alpha.42) draws tall pages inside a WebView, because alpha.41 still ran out of memory on pages 18 times taller than wide.
+- 2026-12-30: YaoiMe (alpha.12) reads chapters through the site's reader API, loads home in one request, stops covers and pages waiting in the request limit, and adds Title Language and Hidden Genres.

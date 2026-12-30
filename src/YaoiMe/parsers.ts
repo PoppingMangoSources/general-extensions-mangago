@@ -7,6 +7,7 @@ import {
   type ChapterUpdatesCarouselItem,
   type FeaturedCarouselItem,
   type GenresCarouselItem,
+  type MangaInfoExtra,
   type ProminentCarouselItem,
   type SearchResultItem,
   type SimpleCarouselItem,
@@ -21,12 +22,17 @@ import { formatListingSubtitle } from "../utils/listings";
 import {
   DOMAIN,
   LANGUAGE_OPTIONS,
+  PAGE_WIDTHS,
+  SECTION_DEFINITIONS,
+  SECTIONS,
   TYPE_OPTIONS,
   CONTENT_RATING_OPTIONS,
   type ChapterGroup,
   type MangaCard,
+  type ReaderChapter,
   type SearchMetadata,
   type SearchFilters,
+  type SectionId,
 } from "./models";
 
 const SAFE_ID = /[^a-zA-Z0-9._\-@()[\]%?#+=/&:]/g;
@@ -53,7 +59,7 @@ export const parseMangaId = (value?: string | null): string => {
 // A tag id is the name percent-encoded, as the site's own /tag/ links carry it, so it passes
 // Paperback's id rules and decodes back to the name the browse filters expect. encodeURIComponent
 // leaves !'*~ alone, and Paperback rejects them.
-const toTagId = (name: string): string =>
+export const toTagId = (name: string): string =>
   encodeURIComponent(name).replace(
     /[!'*~]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -170,12 +176,12 @@ const sectionContainer = ($: cheerio.CheerioAPI, heading: string): cheerio.Cheer
   return (head.length ? head : title.parent()).next();
 };
 
-export const parseHomeCards = ($: cheerio.CheerioAPI, heading: string): MangaCard[] => {
-  const container = sectionContainer($, heading);
+export const parseHomeCards = ($: cheerio.CheerioAPI, section: SectionId): MangaCard[] => {
+  const container = sectionContainer($, SECTION_DEFINITIONS[section].title);
   const candidates =
-    heading === "Popular updates"
+    section === SECTIONS.POPULAR
       ? container.children("a[href^='/series/']")
-      : heading === "Latest releases"
+      : section === SECTIONS.LATEST
         ? container.find("div.relative.flex:has(a.card-title[href^='/series/'])")
         : container.children(".min-w-0");
   const cards: MangaCard[] = [];
@@ -336,6 +342,47 @@ export const hasNextPage = ($: cheerio.CheerioAPI, page: number): boolean =>
       return new RegExp(`(?:[?&])page=${page + 1}(?:&|$)`).test(href);
     });
 
+const FACT_NAMES = {
+  Published: "Published",
+  Length: "Length",
+  Original: "Original Language",
+  Publishers: "Publishers",
+};
+
+const OTHER_TITLES = [
+  { id: "same_author", heading: /^More by / },
+  { id: "recommendations", heading: /^Readers also recommend$/i },
+  { id: "similar", heading: /^You might like$/i },
+];
+
+// The title page's rows of other titles, each under the site's own heading.
+const parseOtherTitles = ($: cheerio.CheerioAPI): MangaInfoExtra[] =>
+  OTHER_TITLES.flatMap(({ id, heading }): MangaInfoExtra[] => {
+    const title = $("h2")
+      .filter((_, element) => heading.test(cleanText($(element).text())))
+      .first();
+    const section = title.closest("section");
+    const items = (section.length ? section : title.next())
+      .find("a[title][href^='/series/']")
+      .toArray()
+      .flatMap((link) => {
+        const card = parseCard($, $(link).closest(".min-w-0").get(0) ?? link);
+        if (!card) return [];
+        const subtitle = cardSubtitle(card);
+        return [
+          {
+            id: card.mangaId,
+            title: card.title,
+            imageUrl: card.imageUrl,
+            ...(subtitle && { subtitle }),
+          },
+        ];
+      });
+    return items.length
+      ? [{ type: "relation" as const, id, title: cleanText(title.text()), items }]
+      : [];
+  });
+
 export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): SourceManga => {
   const titleElement = $("h1").first();
   const header = titleElement.parent();
@@ -366,7 +413,7 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
   const artist = creditNames(artHtml);
   const author = creditNames(storyHtml) || artist;
   const headerText = cleanText(header.children("div").first().text());
-  const status = headerText.match(/Ongoing|Completed|Hiatus|Cancelled/i)?.[0];
+  const status = headerText.match(/Ongoing|Completed|Hiatus|Cancelled|Upcoming/i)?.[0];
   const typeName = headerText.match(/Doujinshi|Manga|Manhwa|Manhua|OEL|Novel|Other/i)?.[0];
   const ratingName = headerText.toLowerCase().match(/safe|suggestive|erotica|pornographic/)?.[0] as
     | MangaCard["contentRating"]
@@ -397,6 +444,13 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
     .first();
   const synopsis = cleanText(synopsisHeading.parent().find(".prose-text").first().text());
   const thumbnailUrl = absoluteUrl($("[class*='grid-area:cover'] img").first().attr("src"), true);
+  const additionalInfo: Record<string, string> = {};
+  for (const [label, name] of Object.entries(FACT_NAMES)) {
+    const fact = $("dl dt").filter((_, element) => cleanText($(element).text()) === label);
+    const value = cleanText(fact.first().next("dd").text());
+    if (value) additionalInfo[name] = value;
+  }
+  const extras = parseOtherTitles($);
   return {
     mangaId,
     mangaInfo: {
@@ -412,13 +466,15 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
       author: author || undefined,
       rating: Number.isFinite(rating) ? rating / 10 : undefined,
       tagGroups,
+      ...(Object.keys(additionalInfo).length && { additionalInfo }),
+      ...(extras.length && { extras }),
       shareUrl: `${DOMAIN}${mangaId}`,
     },
   };
 };
 
 const NUMBERED_LABEL =
-  /^(?:vol(?:ume)?\.?\s*\d+(?:\.\d+)?\s*)?(?:chapter|chap|ch|episode|ep)\.?\s*\d+(?:\.\d+)?/i;
+  /^(?:vol(?:ume)?\.?\s*\d+(?:\.\d+)?\s*)?(?:chapter|chap|ch|episode|ep)\.?\s*(\d+(?:\.\d+)?)/i;
 
 // "Vol.2 Ch.1.5" is only a number and "Ch.5: The Fall" carries a title, but "Ch.17.2-21" is a
 // range, so a separator followed by a digit keeps the whole label.
@@ -428,6 +484,12 @@ const chapterTitle = (label: string): string | undefined => {
   const rest = label.slice(prefix[0].length).trim();
   if (!rest) return undefined;
   return /^[-–—:]\s*(\D.*)$/.exec(rest)?.[1] ?? label;
+};
+
+// An extra's number is the site's running count ("Bonus 7" can be 164) unless its label says the same.
+const chapterNumber = ({ label, num, numReal, extra }: ChapterGroup): number => {
+  if (num == null || numReal === 0) return -1;
+  return extra && Number(NUMBERED_LABEL.exec(label)?.[1] ?? NaN) !== num ? -1 : num;
 };
 
 // The JSON value opening at start, read past brackets that sit inside strings.
@@ -491,12 +553,16 @@ export const parseChapters = (
 
   return groups.flatMap((group, index) => {
     const seenLanguages = new Set<string>();
-    const variants = group.variants.filter(
+    const listed = group.variants.filter(
       (variant) =>
         typeof variant?.id === "number" &&
         typeof variant.s === "number" &&
-        (!languages.length || languages.includes(variant.lang || "en")),
+        (!languages.length || languages.includes((variant.lang || "en").toLowerCase())),
     );
+    const opening = listed.filter((variant) => !variant.d);
+    const variants = opening.length ? opening : listed;
+    const label = cleanText(group.label);
+    const chapNum = chapterNumber({ ...group, label });
     const selected = deduplicate
       ? variants.filter((variant) => {
           const language = variant.lang || "en";
@@ -523,11 +589,8 @@ export const parseChapters = (
         chapterId: `/chapter/${variant.s}/${variant.id}`,
         sourceManga,
         langCode: variant.lang || "en",
-        chapNum: group.numReal === 0 || group.num == null ? -1 : group.num,
-        title:
-          group.numReal === 0 || group.num == null
-            ? cleanText(group.label)
-            : chapterTitle(cleanText(group.label)),
+        chapNum,
+        title: chapNum === -1 ? label : chapterTitle(label),
         version: version || undefined,
         volume: group.vol ?? 0,
         sortingIndex: groups.length - index,
@@ -537,93 +600,10 @@ export const parseChapters = (
   });
 };
 
-const base64Bytes = (value: string): Uint8Array => {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const decoded = Application.base64Decode(normalized + "===".slice((normalized.length + 3) % 4));
-  if (typeof decoded === "string") {
-    return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
-  }
-  return new Uint8Array(decoded);
-};
-
-// A sealed page list is either inline or a text row ("<id>:T<hex length>,<data>") it points at.
-const sealedValue = (payload: string): string | undefined => {
-  const value = payload.match(/"sealed":"([^"]+)"/)?.[1];
-  if (!value?.startsWith("$")) return value;
-  const header = new RegExp(`(?:^|\\n)${value.slice(1)}:T([0-9a-f]+),`, "i").exec(payload);
-  if (!header) return undefined;
-  const start = header.index + header[0].length;
-  return payload.slice(start, start + Number.parseInt(header[1], 16));
-};
-
-export interface ReaderPage {
-  hashes: string[];
-  sealed?: string;
-  build?: string;
-  scripts: string[];
-}
-
-// The page list is sealed in most chapters; its key ships in one of the page's scripts and changes
-// with every deploy of the site, so the build id and script list come along to find it.
-export const parseReaderPage = (html: string): ReaderPage => {
-  const $ = cheerio.load(html);
-  const payload = flightData($);
-  const pages = payload.match(/"pages":\[([\s\S]*?)\],"chapters"/)?.[1] ?? "";
-  // The page's components list their own scripts, where the reader's key lives, before the
-  // framework scripts tagged in the head.
-  const scripts = new Set<string>();
-  for (const match of payload.matchAll(/\/_next\/static\/chunks\/[\w.-]+\.js/g)) {
-    scripts.add(match[0]);
-  }
-  $("script[src^='/_next/static/chunks/']").each((_, element) => {
-    scripts.add($(element).attr("src") ?? "");
+// Page addresses carry the width the site's own reader would ask for.
+export const toPageUrls = (pages: ReaderChapter["pages"], hashes: string[]): string[] =>
+  hashes.map((hash, index) => {
+    const pageWidth = pages[index]?.w ?? Number.POSITIVE_INFINITY;
+    const width = PAGE_WIDTHS.find((served) => served >= pageWidth);
+    return `${DOMAIN}/i/p/${hash}${width ? `?w=${width}` : ""}`;
   });
-  return {
-    hashes: [...pages.matchAll(/"hash":"([^"]+)"/g)].map((match) => match[1]),
-    sealed: sealedValue(payload),
-    build: payload.match(/"b":"([^"]+)"/)?.[1],
-    scripts: [...scripts].filter(Boolean).map((path) => `${DOMAIN}${path}`),
-  };
-};
-
-const BYTE_LIST = "(\\d{1,3}(?:,\\d{1,3}){31})";
-
-// The script exports sealKey as a 32-byte list XORed with a mask declared in the same module.
-export const parseSealKey = (script: string): string | undefined => {
-  const at = script.indexOf('"sealKey"');
-  if (at < 0) return undefined;
-  const module = script.slice(script.lastIndexOf('"use strict"', at), at + 400);
-  const bytes = (list: string) => list.split(",").map(Number);
-  const keyList = new RegExp(`"sealKey",0,\\(\\)=>\\w*\\(?\\[${BYTE_LIST}\\]`).exec(module)?.[1];
-  if (!keyList) return undefined;
-  const maskName = /=>\w+\^(\w+)\[\w+\]/.exec(module)?.[1];
-  const maskList = maskName
-    ? new RegExp(`\\b${maskName}=\\[${BYTE_LIST}\\]`).exec(module)?.[1]
-    : undefined;
-  const mask = maskList ? bytes(maskList) : [];
-  return bytes(keyList)
-    .map((byte, index) => (byte ^ (mask[index] ?? 0)).toString(16).padStart(2, "0"))
-    .join("");
-};
-
-export const decryptPageList = async (sealed: string, keyHex: string): Promise<string[]> => {
-  const data = base64Bytes(sealed);
-  const seed = Uint8Array.from(keyHex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16));
-  const keyMaterial = new Uint8Array(seed.length + 16);
-  keyMaterial.set(seed);
-  keyMaterial.set(data.subarray(0, 16), seed.length);
-  const digest = await crypto.subtle.digest("SHA-256", keyMaterial);
-  const key = await crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["decrypt"]);
-  const decrypted = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(data.subarray(16, 28)).buffer },
-    key,
-    new Uint8Array(data.subarray(28)).buffer,
-  );
-  const manifest = JSON.parse(Application.arrayBufferToUTF8String(decrypted)) as { p?: unknown };
-  return Array.isArray(manifest.p)
-    ? manifest.p.filter((hash): hash is string => typeof hash === "string" && !!hash)
-    : [];
-};
-
-export const toPageUrls = (hashes: string[]): string[] =>
-  hashes.map((hash) => `${DOMAIN}/i/p/${hash}`);

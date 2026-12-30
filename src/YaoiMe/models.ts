@@ -11,15 +11,26 @@ import {
 
 export const DOMAIN = "https://yaoi.me";
 
+// Both ship in the site's reader script, the same for every visitor.
+export const SIGN_KEY = "85cedf4fed3602c3a35c18010b502584dee9594708ba673052d562c7f2b1a9de";
+export const SEAL_KEY = "10dd8dff9911000f9286d3dfd8b9f72b3f763c2f783f89f5c384cff4a11988ac";
+
+// The widths the site serves a page at. A wider page comes as it was uploaded.
+export const PAGE_WIDTHS = [90, 140, 200, 260, 360, 500, 720, 1000, 1400];
+
+// The site ignores hidden genres and tags past this many.
+export const MAX_HIDDEN = 40;
+
 export const STATE_KEYS = {
   DEDUPLICATE_CHAPTERS: "yaoime_deduplicate_chapters",
   CHAPTER_LANGUAGES: "yaoime_chapter_languages",
   CONTENT_RATINGS: "yaoime_content_ratings",
   CONTENT_TYPES: "yaoime_content_types",
+  HIDDEN_GENRES: "yaoime_hidden_genres",
   HIDDEN_TAGS: "yaoime_hidden_tags",
   OFFICIAL_ONLY: "yaoime_official_only",
-  SEAL_KEY: "yaoime_seal_key",
   SECTION_ORDER: "yaoime_section_order",
+  TITLE_LANGUAGE: "yaoime_title_language",
   VISIBLE_SECTIONS: "yaoime_visible_sections",
 } as const;
 
@@ -46,7 +57,7 @@ export const SECTION_DEFINITIONS: Record<SectionId, DiscoverSection> = {
   },
   [SECTIONS.BINGE]: {
     id: SECTIONS.BINGE,
-    title: "Binge Worthy",
+    title: "Binge-Worthy",
     type: DiscoverSectionType.prominentCarousel,
   },
   [SECTIONS.TRENDING]: {
@@ -91,6 +102,9 @@ export const SECTION_DEFINITIONS: Record<SectionId, DiscoverSection> = {
   },
 };
 
+// Rows the site's home page builds unless told not to, which this source does not show.
+export const UNUSED_HOME_ROWS = ["continue", "reviews", "creators", "about"];
+
 export const SECTION_IDS = Object.values(SECTIONS);
 export const SECTION_OPTIONS: Tag[] = SECTION_IDS.map((id) => ({
   id,
@@ -114,74 +128,98 @@ export const CONTENT_RATING_OPTIONS: Tag[] = [
   { id: "pornographic", title: "Pornographic" },
 ];
 
+// Every language the site has chapters in, most used first.
 export const LANGUAGE_OPTIONS: Tag[] = [
   ["en", "English"],
-  ["es", "Spanish"],
-  ["vi", "Vietnamese"],
-  ["fr", "French"],
-  ["pt", "Portuguese"],
-  ["ru", "Russian"],
-  ["id", "Indonesian"],
-  ["th", "Thai"],
-  ["ko", "Korean"],
   ["ja", "Japanese"],
   ["zh", "Chinese"],
-  ["de", "German"],
-  ["it", "Italian"],
+  ["vi", "Vietnamese"],
+  ["id", "Indonesian"],
+  ["es", "Spanish"],
+  ["ko", "Korean"],
   ["pl", "Polish"],
   ["tr", "Turkish"],
-  ["ar", "Arabic"],
-  ["nl", "Dutch"],
+  ["fr", "French"],
+  ["it", "Italian"],
+  ["ru", "Russian"],
+  ["pt", "Portuguese"],
   ["hu", "Hungarian"],
-  ["cs", "Czech"],
-  ["ro", "Romanian"],
-  ["fi", "Finnish"],
-  ["ms", "Malay"],
-  ["mn", "Mongolian"],
   ["uk", "Ukrainian"],
+  ["cs", "Czech"],
+  ["th", "Thai"],
+  ["ar", "Arabic"],
+  ["es-419", "Spanish (LATAM)"],
+  ["mn", "Mongolian"],
+  ["de", "German"],
   ["fa", "Persian"],
-  ["he", "Hebrew"],
-  ["bg", "Bulgarian"],
-  ["bn", "Bengali"],
-  ["sr", "Serbian"],
-  ["hi", "Hindi"],
-  ["my", "Burmese"],
+  ["pt-br", "Portuguese (BR)"],
+  ["ca", "Catalan"],
   ["sk", "Slovak"],
+  ["bg", "Bulgarian"],
+  ["ro", "Romanian"],
+  ["bn", "Bengali"],
+  ["km", "Khmer"],
+  ["he", "Hebrew"],
+  ["my", "Burmese"],
+  ["ms", "Malay"],
+  ["nl", "Dutch"],
+  ["hi", "Hindi"],
   ["kk", "Kazakh"],
   ["hr", "Croatian"],
-  ["km", "Khmer"],
-  ["ca", "Catalan"],
+  ["fi", "Finnish"],
+  ["sr", "Serbian"],
   ["el", "Greek"],
   ["sv", "Swedish"],
   ["no", "Norwegian"],
-  ["da", "Danish"],
-  ["lt", "Lithuanian"],
-  ["lv", "Latvian"],
-  ["et", "Estonian"],
-  ["sl", "Slovenian"],
-  ["bs", "Bosnian"],
-  ["mk", "Macedonian"],
-  ["sq", "Albanian"],
-  ["ka", "Georgian"],
-  ["hy", "Armenian"],
-  ["az", "Azerbaijani"],
-  ["uz", "Uzbek"],
-  ["ne", "Nepali"],
-  ["lo", "Lao"],
-  ["tl", "Tagalog"],
-  ["af", "Afrikaans"],
-  ["sw", "Swahili"],
-  ["is", "Icelandic"],
-  ["pt-br", "Portuguese (BR)"],
-  ["pt-pt", "Portuguese (PT)"],
-  ["es-419", "Spanish (LATAM)"],
-  ["zh-hk", "Chinese (HK)"],
-  ["zh-tw", "Chinese (TW)"],
-  ["zh-hans", "Chinese (Simplified)"],
-  ["zh-hant", "Chinese (Traditional)"],
-  ["en-us", "English (US)"],
-  ["en-gb", "English (UK)"],
 ].map(([id, title]) => ({ id, title }));
+
+export const TITLE_LANGUAGE_OPTIONS: Tag[] = [
+  { id: "site", title: "Site Default" },
+  { id: "en", title: "English" },
+  { id: "romaji", title: "Romanized" },
+  { id: "native", title: "Original" },
+];
+
+export const GENRES: Tag[] = [
+  "Boys Love",
+  "Doujinshi",
+  "Romance",
+  "Shotacon",
+  "Drama",
+  "Comedy",
+  "School Life",
+  "Slice of Life",
+  "Mature",
+  "Fantasy",
+  "Supernatural",
+  "Gender Bender",
+  "Psychological",
+  "Tragedy",
+  "Historical",
+  "Action",
+  "Mystery",
+  "Adventure",
+  "Sci-Fi",
+  "Horror",
+  "Sports",
+  "Music",
+  "Lolicon",
+  "Gourmet",
+  "Martial Arts",
+  "Shoujo",
+  "Thriller",
+  "Seinen",
+  "Josei",
+  "Harem",
+  "Shounen",
+  "Award Winning",
+  "Suspense",
+  "Shoujo Ai",
+  "Mecha",
+  "Girls Love",
+  "Yuri",
+  "Mahou Shoujo",
+].map((title) => ({ id: encodeURIComponent(title), title }));
 
 export const DEFAULT_LANGUAGES = ["en"];
 export const DEFAULT_TYPES = TYPE_OPTIONS.map(({ id }) => id);
@@ -212,8 +250,10 @@ export interface Preferences {
   chapterLanguages: string[];
   contentRatings: string[];
   contentTypes: string[];
+  hiddenGenres: string[];
   hiddenTags: string[];
   officialOnly: boolean;
+  titleLanguage: string;
 }
 
 export type TriState = Record<string, "included" | "excluded">;
@@ -243,6 +283,8 @@ export interface SearchMetadata extends JSONObject {
 
 export interface PageMetadata extends JSONObject {
   page: number;
+  // What the home page already showed of a row, so its full list does not repeat it.
+  shown?: string[];
 }
 
 // The title page's chapter list ships every chapter with each of its uploads, best first. An upload
@@ -251,6 +293,8 @@ export interface ChapterVariant {
   id: number;
   s: number;
   lang?: string;
+  // Set on an upload that no longer opens.
+  d?: unknown;
 }
 
 export interface ChapterGroup {
@@ -277,8 +321,8 @@ export interface MangaCard {
   contentRating: "safe" | "suggestive" | "erotica" | "pornographic";
 }
 
-// The page-list key read from the site's script, kept until the site deploys a new build.
-export interface SealKey {
-  build: string;
-  key: string;
+export interface ReaderChapter {
+  pages: { hash?: string; w?: number }[];
+  // The page hashes again, encrypted; the ones in `pages` then open nothing.
+  sealed?: string;
 }
