@@ -63,15 +63,8 @@ answerWith([]);
 const { AllManga } = await import("../../src/AllManga/main");
 const { SearchForm } = await import("../../src/AllManga/forms/search");
 const { SettingsForm } = await import("../../src/AllManga/forms/settings");
-const {
-  parseChapters,
-  parseMangaDetails,
-  parseMangaList,
-  parsePages,
-  parsePopular,
-  parseRelated,
-  parseTags,
-} = await import("../../src/AllManga/parsers");
+const { parseChapters, parseMangaDetails, parseMangaList, parsePages, parsePopular, parseRelated } =
+  await import("../../src/AllManga/parsers");
 const pagesOf = async () => {
   const details = await AllManga.getChapterDetails(chapter);
   return "pages" in details ? details.pages : undefined;
@@ -378,10 +371,14 @@ const related = (state: object) => {
 void test("related titles have chapters, and adult ones follow the setting", () => {
   assert.deepEqual(related({}), ["a"]);
   assert.deepEqual(related({ "allmanga-show-adult": true }), ["a", "adult"]);
-  assert.deepEqual(parseRelated('{"data":{"related":null}}'), { related: [], byAuthor: [] });
+  assert.deepEqual(parseRelated('{"data":{"related":null}}'), {
+    related: [],
+    byAuthor: [],
+    similar: [],
+  });
 });
 
-void test("a title page lists related titles and others by the author", async () => {
+void test("a title page lists related titles, others by the author and similar ones", async () => {
   const relatedMangas = [
     { mangaId: "novel", relation: "side story" },
     { mangaId: "novel", relation: "adapted from" },
@@ -389,11 +386,12 @@ void test("a title page lists related titles and others by the author", async ()
   ];
   const card = (id: string) => ({ _id: id, name: id, availableChapters: { sub: 1 } });
   const { requests } = answerWith([
-    { data: { manga: { ...detail, relatedMangas } } },
+    { data: { manga: { ...detail, genres: ["Action", "Harem"], relatedMangas } } },
     {
       data: {
         related: [card("novel")],
         byAuthor: { edges: [card("self"), card("novel"), card("other")] },
+        similar: { edges: [card("self"), card("alike")] },
       },
     },
   ]);
@@ -402,6 +400,8 @@ void test("a title page lists related titles and others by the author", async ()
     ids: ["novel"],
     authors: detail.authors,
     hasAuthors: true,
+    genres: ["Action", "Harem"],
+    hasGenres: true,
     allowAdult: false,
   });
   assert.deepEqual(
@@ -409,17 +409,25 @@ void test("a title page lists related titles and others by the author", async ()
     [
       ["Related Titles", ["novel"]],
       ["More by the Author", ["other"]],
+      ["You May Also Like", ["alike"]],
     ],
   );
   const [item] = mangaInfo.extras?.[0]?.items ?? [];
   assert.equal(item && "subtitle" in item ? item.subtitle : undefined, "Side Story");
 
-  const alone = answerWith([
-    { data: { manga: { ...detail, authors: null } } },
+  // An empty list of authors or genres would match every title.
+  const unnamed = answerWith([
+    { data: { manga: { ...detail, authors: null, genres: [], relatedMangas } } },
     { data: { related: null } },
   ]);
   assert.deepEqual((await AllManga.getMangaDetails("self")).mangaInfo.extras, []);
-  assert.equal(sent(alone.requests[1]).variables.hasAuthors, false);
+  assert.equal(sent(unnamed.requests[1]).variables.hasAuthors, false);
+  assert.equal(sent(unnamed.requests[1]).variables.hasGenres, false);
+
+  const alone = answerWith([{ data: { manga: { ...detail, authors: null, genres: null } } }]);
+  const { mangaInfo: plain } = await AllManga.getMangaDetails("self");
+  assert.equal(plain.shareUrl, "https://mkissa.to/manga/self");
+  assert.equal(alone.requests.length, 1);
 });
 
 void test("a card shows its chapter total and rating, and nothing it does not have", () => {
@@ -434,15 +442,87 @@ void test("a card shows its chapter total and rating, and nothing it does not ha
   assert.equal(subtitle({}), undefined);
 });
 
-// The site's slug for this tag, "theme:chef_s", finds nothing.
-void test("the site's tags are searched by name, without the magazines", () => {
-  const edges = [
-    { name: "Chef/s", tagType: null },
-    { name: "Comic Growl", tagType: "magazine" },
-  ];
-  assert.deepEqual(parseTags(JSON.stringify({ data: { queryTags: { edges } } })), [
-    { id: "Chef%2Fs", title: "Chef/s" },
+const chipsOf = async (id: string, answers: unknown[]) => {
+  const section = (await AllManga.getDiscoverSections()).find((candidate) => candidate.id === id);
+  assert.ok(section);
+  const { requests } = answerWith(answers);
+  const { items } = await AllManga.getDiscoverSectionItems(section, undefined);
+  const chips = items.flatMap((item) =>
+    item.type === "genresCarouselItem" ? [[item.name, item.searchQuery.metadata] as const] : [],
+  );
+  return { chips, requests };
+};
+const opened = async (metadata: unknown, title = "", sort = "Top") => {
+  const recommendations = [{ anyCard: { _id: "a", name: "A" } }];
+  const { requests } = answerWith([
+    { data: { queryPopular: { recommendations }, mangas: { edges: [{ _id: "a", name: "A" }] } } },
   ]);
+  const { items } = await AllManga.getSearchResults(
+    { title, metadata: metadata as object },
+    { page: 2 },
+    { id: sort, label: "" },
+  );
+  assert.deepEqual([items.map(({ mangaId }) => mangaId), requests.length], [["a"], 1]);
+  return sent(requests[0]);
+};
+
+void test("the popular chips cost no request until one is tapped", async () => {
+  const { chips, requests } = await chipsOf("popular_ranges", []);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(
+    chips.map(([name]) => name),
+    ["Daily", "Weekly", "Monthly"],
+  );
+  const ranges = [];
+  for (const [, metadata] of chips) {
+    const { variables } = await opened(metadata);
+    assert.equal(variables.page, 2);
+    ranges.push(variables.dateRange);
+  }
+  assert.deepEqual(ranges, [1, 7, 30]);
+  assert.match((await opened(chips[0]?.[1], "one piece")).query, /mangas\(search/);
+});
+
+void test("the site's tags open the site's own lists, and its broken ones are searched", async () => {
+  const edges = [
+    { name: "Past Encounter", slug: "theme:past_encounter", tagType: null },
+    { name: "Comic Growl", slug: "comic_growl-magazine", tagType: "magazine" },
+    { name: "Chef/s", slug: "theme:chef_s", tagType: null },
+    { name: "Plain-Looking Lead", slug: "theme:plain_looking_lead", tagType: null },
+  ];
+  const { chips, requests } = await chipsOf("tags", [{ data: { queryTags: { edges } } }]);
+  // Without the slug the API answers with no tags.
+  assert.match(sent(requests[0]).query, /\bslug\b/);
+  assert.deepEqual(chips, [
+    [
+      "Past Encounter",
+      { genres: { "Past%20Encounter": "included" }, tagSlug: "theme:past_encounter" },
+    ],
+    ["Comic Growl", { magazine: "Comic Growl", tagSlug: "comic_growl-magazine" }],
+    ["Chef/s", { genres: { "Chef%2Fs": "included" } }],
+    ["Plain-Looking Lead", { genres: { "Plain-Looking%20Lead": "included" } }],
+  ]);
+
+  const [tag, magazine, broken] = chips.map(([, metadata]) => metadata);
+  const list = await opened(tag);
+  assert.match(list.query, /queryListForTag/);
+  assert.deepEqual(list.variables.search, {
+    slug: "theme:past_encounter",
+    format: "manga",
+    limit: 20,
+    page: 2,
+    allowAdult: false,
+    allowUnknown: false,
+  });
+  const searched = async (metadata: unknown, title?: string, sort?: string) =>
+    (await opened(metadata, title, sort)).variables.search as Record<string, unknown>;
+  assert.deepEqual((await searched(broken)).tags, ["Chef/s"]);
+  assert.deepEqual((await searched(tag, "love")).tags, ["Past Encounter"]);
+  assert.equal((await searched(magazine, "", "Popular")).magazine, "Comic Growl");
+
+  // Filters keep the tag, and leave the site's list, which cannot take any.
+  const filtered = new SearchForm(magazine as object).getSearchQueryMetadata();
+  assert.equal((await searched(filtered)).magazine, "Comic Growl");
 });
 
 void test("Discover's rows keep their order and ask for what they are named after", async (t) => {
@@ -451,18 +531,16 @@ void test("Discover's rows keep their order and ask for what they are named afte
   assert.deepEqual(
     sections.map(({ title }) => title),
     [
+      "Popular All Time",
       "Popular",
-      "Popular Today",
-      "Popular This Week",
-      "Popular This Month",
       "Manga 2026",
       "Trending",
       "Recommended",
       "Latest Updates",
       "Most Saved",
-      "Most Boosted",
       "Fall 2026 Anime",
       "Browse Tags",
+      "Most Boosted",
       "Genres",
     ],
   );
@@ -477,19 +555,8 @@ void test("Discover's rows keep their order and ask for what they are named afte
     assert.equal((variables.pageSearch as { page: number } | undefined)?.page ?? variables.page, 2);
     return variables;
   };
-  const tags = sections.find(({ id }) => id === "tags");
-  assert.ok(tags);
-  const { requests } = answerWith([{ data: { queryTags: { edges: [{ name: "Chef/s" }] } } }]);
-  const [chip] = (await AllManga.getDiscoverSectionItems(tags, undefined)).items;
-  // Without the slug the API answers with no tags.
-  assert.match(sent(requests[0]).query, /\bslug\b/);
-  assert.deepEqual(chip && "searchQuery" in chip ? chip.searchQuery.metadata : undefined, {
-    genres: { "Chef%2Fs": "included" },
-  });
   const search = async (id: string) => (await asked(id)).search as Record<string, unknown>;
   assert.equal((await asked("popular")).dateRange, 0);
-  assert.equal((await asked("popular_day")).dateRange, 1);
-  assert.equal((await asked("popular_month")).dateRange, 30);
   assert.equal((await search("year")).year, 2026);
   assert.equal((await search("most_saved")).siteRankSlot, "bookmarked");
   assert.equal((await search("most_boosted")).siteRankSlot, "boostedMonthly");

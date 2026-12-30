@@ -127,3 +127,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   `pr-branch.sh` now sets `HUSKY=0`, and `setup-git.mjs` saves a relative path that holds in every worktree.
 - 2026-12-30: AllManga (alpha.7) moved to inkdex's December guide. The web view fetches the site's page itself when the app's request fails, waits up to 45 seconds plus the human check's own 20, and resized image links keep an existing query.
 - 2026-12-30: AllManga (alpha.8) has the Aidoku source's home rows, sorts and filters, an author search, related titles and others by the author on the title page, and a human check page in its settings.
+- 2026-12-30: AllManga (alpha.9) shows the popular ranges as chips, opens the site's own tag lists, lists similar titles, drops the human check page from its settings, and opens its home page with 9 requests instead of 12.

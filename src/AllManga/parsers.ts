@@ -23,6 +23,7 @@ import {
   type PopularData,
   type RandomData,
   type RelatedData,
+  type SearchMetadata,
   type TagsData,
 } from "./models";
 
@@ -148,11 +149,21 @@ export function parseMangaList(body: string): ParsedManga[] {
   return parseResponse<MangaListData>(body).mangas.edges.map(parseCard);
 }
 
-// Magazines are listed as tags too, but the website only finds their titles by another filter
-export function parseTags(body: string): Tag[] {
-  return parseResponse<TagsData>(body)
-    .queryTags.edges.filter(({ tagType }) => tagType !== "magazine")
-    .map(({ name }) => ({ id: toGenreId(name), title: name }));
+export function parseTags(body: string): { name: string; metadata: SearchMetadata }[] {
+  return parseResponse<TagsData>(body).queryTags.edges.map(({ name, slug, tagType }) => {
+    const isMagazine = tagType === "magazine";
+    // The website's list is empty for a name with other characters, such as "Chef/s"
+    const hasList =
+      isMagazine || slug.replace(/^\w+:/, "") === name.toLowerCase().replaceAll(" ", "_");
+
+    return {
+      name,
+      metadata: {
+        ...(isMagazine ? { magazine: name } : { genres: { [toGenreId(name)]: "included" } }),
+        ...(hasList && { tagSlug: slug }),
+      },
+    };
+  });
 }
 
 export function parseMangaDetails(body: string): ParsedDetails {
@@ -239,14 +250,15 @@ export function parseMangaDetails(body: string): ParsedDetails {
     if (relation === "doujinshi") continue;
     relations[mangaId] ??= relation.replace(/(^|[\s-])[a-z]/g, (letter) => letter.toUpperCase());
   }
-  return { mangaInfo, authors: manga.authors ?? [], relations };
+  return { mangaInfo, authors: manga.authors ?? [], genres: manga.genres ?? [], relations };
 }
 
 export function parseRelated(body: string): {
   related: MangaInfoRelationItem[];
   byAuthor: MangaInfoRelationItem[];
+  similar: MangaInfoRelationItem[];
 } {
-  const { related, byAuthor } = parseResponse<RelatedData>(body);
+  const { related, byAuthor, similar } = parseResponse<RelatedData>(body);
   const toItem = (card: MangaCard) => {
     const { mangaId, title, imageUrl } = parseCard(card);
     return { id: mangaId, title, imageUrl };
@@ -258,6 +270,7 @@ export function parseRelated(body: string): {
       card?.availableChapters?.sub && (getShowAdult() || !card.isAdult) ? toItem(card) : [],
     ),
     byAuthor: (byAuthor?.edges ?? []).map(toItem),
+    similar: (similar?.edges ?? []).map(toItem),
   };
 }
 

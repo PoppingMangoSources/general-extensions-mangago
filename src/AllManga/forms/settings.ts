@@ -8,12 +8,10 @@ import {
   Section,
   SelectRow,
   ToggleRow,
-  WebViewRow,
   type FormSectionElement,
 } from "@paperback/types";
 
-import { DOMAIN, IMAGE_QUALITIES } from "../models";
-import { cookieStorageInterceptor } from "../network";
+import { IMAGE_QUALITIES } from "../models";
 
 export function getImageQuality(): string {
   return (Application.getState("allmanga-image-quality") as string | undefined) ?? "original";
@@ -64,23 +62,6 @@ export class SettingsForm extends Form {
               setShowAdult(value);
               this.reloadForm();
             }),
-          }),
-        ],
-      ),
-      Section(
-        {
-          id: "humanCheck",
-          footer:
-            "If chapters ask for a human check, open any chapter here and pass the check. Close the page once the chapter shows, then try again.",
-        },
-        [
-          WebViewRow("humanCheck", {
-            title: "Pass Human Check",
-            request: { url: `${DOMAIN}/manga`, method: "GET" },
-            onComplete: closureSelector(this, "humanCheckComplete", async (cookies) => {
-              for (const cookie of cookies) cookieStorageInterceptor.setCookie(cookie);
-            }),
-            onCancel: closureSelector(this, "humanCheckCancel", async () => {}),
           }),
         ],
       ),

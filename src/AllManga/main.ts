@@ -33,12 +33,14 @@ import {
   LATEST_QUERY,
   PAGE_SIZE,
   PAGES_QUERY,
+  POPULAR_RANGES,
   POPULAR_QUERY,
   RANDOM_QUERY,
   RELATED_QUERY,
   SEARCH_QUERY,
   SEASONS,
   SORTING_OPTIONS,
+  TAG_LIST_QUERY,
   TAGS_QUERY,
   TRENDING_QUERY,
   type PageMetadata,
@@ -89,30 +91,20 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
     const season = SEASONS[Math.floor(now.getMonth() / 3)];
 
     return [
-      { id: "popular", title: "Popular", type: DiscoverSectionType.featured },
-      { id: "popular_day", title: "Popular Today", type: DiscoverSectionType.simpleCarousel },
-      {
-        id: "popular_week",
-        title: "Popular This Week",
-        type: DiscoverSectionType.prominentCarousel,
-      },
-      {
-        id: "popular_month",
-        title: "Popular This Month",
-        type: DiscoverSectionType.simpleCarousel,
-      },
+      { id: "popular", title: "Popular All Time", type: DiscoverSectionType.featured },
+      { id: "popular_ranges", title: "Popular", type: DiscoverSectionType.genres },
       { id: "year", title: `Manga ${year}`, type: DiscoverSectionType.simpleCarousel },
       { id: "trending", title: "Trending", type: DiscoverSectionType.simpleCarousel },
       { id: "recommended", title: "Recommended", type: DiscoverSectionType.simpleCarousel },
       { id: "latest", title: "Latest Updates", type: DiscoverSectionType.chapterUpdates },
       { id: "most_saved", title: "Most Saved", type: DiscoverSectionType.simpleCarousel },
-      { id: "most_boosted", title: "Most Boosted", type: DiscoverSectionType.simpleCarousel },
       {
         id: "adaptations",
         title: `${season} ${year} Anime`,
         type: DiscoverSectionType.simpleCarousel,
       },
       { id: "tags", title: "Browse Tags", type: DiscoverSectionType.genres },
+      { id: "most_boosted", title: "Most Boosted", type: DiscoverSectionType.simpleCarousel },
       { id: "genres", title: "Genres", type: DiscoverSectionType.genres },
     ];
   }
@@ -126,6 +118,14 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
     const now = new Date();
 
     switch (section.id) {
+      case "popular_ranges":
+        return {
+          items: POPULAR_RANGES.map((range) => ({
+            type: "genresCarouselItem",
+            name: range.title,
+            searchQuery: { title: "", metadata: { popularRange: range.id } },
+          })),
+        };
       case "genres":
         return {
           items: GENRES.map((genre) => ({
@@ -143,8 +143,8 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
         return {
           items: parseTags(body).map((tag) => ({
             type: "genresCarouselItem",
-            name: tag.title,
-            searchQuery: { title: "", metadata: { genres: { [tag.id]: "included" } } },
+            name: tag.name,
+            searchQuery: { title: "", metadata: tag.metadata },
           })),
         };
       }
@@ -254,8 +254,6 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
       }
       default: {
         const variables = { type: "manga", size: PAGE_SIZE, page, allowAdult, allowUnknown: false };
-        // The number of days, where 0 is all time
-        const dateRange = { popular_day: 1, popular_week: 7, popular_month: 30 }[section.id] ?? 0;
         const body = await makeRequest({
           url: API_URL,
           method: "POST",
@@ -265,7 +263,7 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
                   query: TRENDING_QUERY,
                   variables: { pageSearch: { ...variables, allowSameShow: false } },
                 }
-              : { query: POPULAR_QUERY, variables: { ...variables, dateRange } },
+              : { query: POPULAR_QUERY, variables: { ...variables, dateRange: 0 } },
           ),
         });
         const { mangas, count } = parsePopular(body);
@@ -273,8 +271,7 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
           items: mangas.map((manga): DiscoverSectionItem => {
             if (section.id !== "popular") {
               return {
-                type:
-                  section.id === "popular_week" ? "prominentCarouselItem" : "simpleCarouselItem",
+                type: "simpleCarouselItem",
                 mangaId: manga.mangaId,
                 title: manga.title,
                 subtitle: manga.subtitle,
@@ -337,6 +334,37 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
 
     const page = metadata?.page ?? 1;
     const filters = query.metadata ?? {};
+    const allowAdult = getShowAdult();
+    if (filters.popularRange && !title) {
+      const body = await makeRequest({
+        url: API_URL,
+        method: "POST",
+        body: JSON.stringify({
+          query: POPULAR_QUERY,
+          variables: {
+            type: "manga",
+            size: PAGE_SIZE,
+            page,
+            dateRange: Number(filters.popularRange),
+            allowAdult,
+            allowUnknown: false,
+          },
+        }),
+      });
+      const { mangas, count } = parsePopular(body);
+      return {
+        items: mangas.map((manga) => ({
+          mangaId: manga.mangaId,
+          title: manga.title,
+          subtitle: manga.subtitle,
+          imageUrl: manga.imageUrl,
+          contentRating: manga.contentRating,
+        })),
+        metadata: count === PAGE_SIZE ? { page: page + 1 } : undefined,
+      };
+    }
+
+    const sortBy = sortingOption?.id || "Top";
     const included = filterGenres(filters.genres ?? {}, "included");
     const excluded = filterGenres(filters.genres ?? {}, "excluded");
     // Titles without chapters are left out, as the website lists many that nobody has uploaded
@@ -345,32 +373,50 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
     const body = await makeRequest({
       url: API_URL,
       method: "POST",
-      body: JSON.stringify({
-        query: SEARCH_QUERY,
-        variables: {
-          search: {
-            query: title || null,
-            sortBy: sortingOption?.id || "Top",
-            genres: included.genres,
-            excludeGenres: excluded.genres,
-            tags: included.tags,
-            excludeTags: excluded.tags,
-            epRangeStart: Number(minChapters),
-            ...(maxChapters && { epRangeEnd: Number(maxChapters) }),
-            ...(updateDay && parseUpdateDay(updateDay)),
-            ...(filters.season?.[0] && { season: filters.season[0] }),
-            ...(filters.year && { year: Number(filters.year) }),
-            ...(filters.author && { authors: [filters.author] }),
-            isManga: true,
-            allowAdult: getShowAdult(),
-            allowUnknown: false,
-          },
-          size: PAGE_SIZE,
-          page,
-          translationType: "sub",
-          countryOrigin: filters.country?.[0] ?? "ALL",
-        },
-      }),
+      body: JSON.stringify(
+        // The website's list of a tag has its own order and finds more titles than the search
+        filters.tagSlug && !title && sortBy === "Top"
+          ? {
+              query: TAG_LIST_QUERY,
+              variables: {
+                search: {
+                  slug: filters.tagSlug,
+                  format: "manga",
+                  limit: PAGE_SIZE,
+                  page,
+                  allowAdult,
+                  allowUnknown: false,
+                },
+              },
+            }
+          : {
+              query: SEARCH_QUERY,
+              variables: {
+                search: {
+                  query: title || null,
+                  sortBy,
+                  genres: included.genres,
+                  excludeGenres: excluded.genres,
+                  tags: included.tags,
+                  excludeTags: excluded.tags,
+                  epRangeStart: Number(minChapters),
+                  ...(maxChapters && { epRangeEnd: Number(maxChapters) }),
+                  ...(updateDay && parseUpdateDay(updateDay)),
+                  ...(filters.season?.[0] && { season: filters.season[0] }),
+                  ...(filters.year && { year: Number(filters.year) }),
+                  ...(filters.author && { authors: [filters.author] }),
+                  ...(filters.magazine && { magazine: filters.magazine }),
+                  isManga: true,
+                  allowAdult,
+                  allowUnknown: false,
+                },
+                size: PAGE_SIZE,
+                page,
+                translationType: "sub",
+                countryOrigin: filters.country?.[0] ?? "ALL",
+              },
+            },
+      ),
     });
     const mangas = parseMangaList(body);
     return {
@@ -391,22 +437,30 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
       method: "POST",
       body: JSON.stringify({ query: DETAILS_QUERY, variables: { id: mangaId } }),
     });
-    const { mangaInfo, authors, relations } = parseMangaDetails(body);
+    const { mangaInfo, authors, genres, relations } = parseMangaDetails(body);
+    const ids = Object.keys(relations);
+    const shareUrl = `${DOMAIN}/manga/${mangaId}`;
+    if (ids.length === 0 && authors.length === 0 && genres.length === 0) {
+      return { mangaId, mangaInfo: { ...mangaInfo, shareUrl } };
+    }
+
     const relatedBody = await makeRequest({
       url: API_URL,
       method: "POST",
       body: JSON.stringify({
         query: RELATED_QUERY,
         variables: {
-          ids: Object.keys(relations),
+          ids,
           authors,
-          // Without an author, the search would return every title
+          // Without an author or a genre, their searches would return every title
           hasAuthors: authors.length > 0,
+          genres,
+          hasGenres: genres.length > 0,
           allowAdult: getShowAdult(),
         },
       }),
     });
-    const { related, byAuthor } = parseRelated(relatedBody);
+    const { related, byAuthor, similar } = parseRelated(relatedBody);
     const extras: MangaInfoExtra[] = [
       {
         type: "relation",
@@ -420,6 +474,12 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
         title: "More by the Author",
         items: byAuthor.filter(({ id }) => id !== mangaId && !(id in relations)),
       },
+      {
+        type: "relation",
+        id: "similar",
+        title: "You May Also Like",
+        items: similar.filter(({ id }) => id !== mangaId && !(id in relations)),
+      },
     ];
 
     return {
@@ -427,7 +487,7 @@ export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
       mangaInfo: {
         ...mangaInfo,
         extras: extras.filter(({ items }) => items.length > 0),
-        shareUrl: `${DOMAIN}/manga/${mangaId}`,
+        shareUrl,
       },
     };
   }

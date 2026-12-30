@@ -42,6 +42,12 @@ export const TAGS_QUERY = `query($allowAdult: Boolean) {
   }
 }`;
 
+export const TAG_LIST_QUERY = `query($search: ListForTagInput!) {
+  mangas: queryListForTag(search: $search) {
+    edges { _id name thumbnail englishName score availableChapters }
+  }
+}`;
+
 export const RANDOM_QUERY = `query($format: String!, $allowAdult: Boolean) {
   queryRandomRecommendation(format: $format, allowAdult: $allowAdult) {
     _id name thumbnail englishName
@@ -69,9 +75,12 @@ export const DETAILS_QUERY = `query($id: String!) {
   }
 }`;
 
-export const RELATED_QUERY = `query($ids: [String!]!, $authors: [String], $hasAuthors: Boolean!, $allowAdult: Boolean) {
+export const RELATED_QUERY = `query($ids: [String!]!, $authors: [String], $hasAuthors: Boolean!, $genres: [String], $hasGenres: Boolean!, $allowAdult: Boolean) {
   related: mangasWithIds(ids: $ids) { _id name thumbnail englishName isAdult availableChapters }
   byAuthor: mangas(search: { isManga: true, authors: $authors, sortBy: Popular, epRangeStart: 1, allowAdult: $allowAdult, allowUnknown: false }, limit: 20, page: 1, translationType: sub) @include(if: $hasAuthors) {
+    edges { _id name thumbnail englishName }
+  }
+  similar: mangas(search: { isManga: true, genres: $genres, epRangeStart: 1, allowAdult: $allowAdult, allowUnknown: false }, limit: 12, page: 1, translationType: sub) @include(if: $hasGenres) {
     edges { _id name thumbnail englishName }
   }
 }`;
@@ -104,6 +113,13 @@ export const COUNTRIES: Tag[] = [
   { id: "JP", title: "Japan" },
   { id: "CN", title: "China" },
   { id: "KR", title: "Korea" },
+];
+
+// The IDs are the number of days
+export const POPULAR_RANGES: Tag[] = [
+  { id: "1", title: "Daily" },
+  { id: "7", title: "Weekly" },
+  { id: "30", title: "Monthly" },
 ];
 
 export const UPDATE_DAYS: Tag[] = [
@@ -217,7 +233,12 @@ export type SearchMetadata = {
   season?: string[];
   year?: string;
   author?: string;
+  magazine?: string;
   genres?: GenreStates;
+  /** One of POPULAR_RANGES, only set by its chip on the home page */
+  popularRange?: string;
+  /** Opens the website's own list of a tag, only set by its chip on the home page */
+  tagSlug?: string;
 };
 
 export type GraphQLResponse<T> = {
@@ -255,7 +276,7 @@ export type PopularData = {
 };
 
 export type TagsData = {
-  queryTags: { edges: { name: string; tagType?: string | null }[] };
+  queryTags: { edges: { name: string; slug: string; tagType?: string | null }[] };
 };
 
 export type RandomData = {
@@ -296,6 +317,7 @@ export type DetailsData = {
 export type RelatedData = {
   related?: ((MangaCard & { isAdult?: boolean | null }) | null)[] | null;
   byAuthor?: { edges: MangaCard[] } | null;
+  similar?: { edges: MangaCard[] } | null;
 };
 
 export type ChaptersData = {
@@ -335,6 +357,7 @@ export type ParsedManga = {
 export type ParsedDetails = {
   mangaInfo: MangaInfo;
   authors: string[];
+  genres: string[];
   /** How each related title is related, such as "Sequel", by its ID */
   relations: Record<string, string>;
 };

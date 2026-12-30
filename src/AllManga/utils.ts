@@ -41,9 +41,7 @@ export async function loadChapterInWebView(mangaId: string, chapterId: string): 
     storage: { cookies: cookieStorageInterceptor.cookiesForUrl(url) },
   });
   if (typeof result !== "string") {
-    throw new Error(
-      "AllManga is asking for a human check. Pass it in this extension's settings, then try again.",
-    );
+    throw new Error("AllManga is asking for a human check. Try again in a few minutes.");
   }
   return result;
 }

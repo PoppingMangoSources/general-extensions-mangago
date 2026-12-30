@@ -23,19 +23,20 @@ import {
 import { toGenreId } from "../parsers";
 
 export class SearchForm extends AdvancedSearchForm {
-  private readonly search: Required<SearchMetadata>;
+  private readonly search: Required<Omit<SearchMetadata, "popularRange" | "tagSlug">>;
 
   constructor(metadata: SearchMetadata | undefined) {
     super();
+    // The lists opened by the home page's chips take no filters, so they are left behind here
     this.search = {
-      country: [],
-      updateDay: [],
-      chapterCount: [],
-      season: [],
-      year: "",
-      author: "",
-      genres: {},
-      ...metadata,
+      country: metadata?.country ?? [],
+      updateDay: metadata?.updateDay ?? [],
+      chapterCount: metadata?.chapterCount ?? [],
+      season: metadata?.season ?? [],
+      year: metadata?.year ?? "",
+      author: metadata?.author ?? "",
+      magazine: metadata?.magazine ?? "",
+      genres: metadata?.genres ?? {},
     };
   }
 
@@ -100,12 +101,19 @@ export class SearchForm extends AdvancedSearchForm {
           }),
         }),
       ]),
-      Section({ id: "author", footer: "Spelled as on the title page." }, [
+      Section({ id: "credits", footer: "Spelled as on the title page." }, [
         InputRow("author", {
           title: "Author",
           value: this.search.author,
           onValueChange: closureSelector(this, "author", async (value) => {
             this.search.author = value.trim();
+          }),
+        }),
+        InputRow("magazine", {
+          title: "Magazine",
+          value: this.search.magazine,
+          onValueChange: closureSelector(this, "magazine", async (value) => {
+            this.search.magazine = value.trim();
           }),
         }),
       ]),

@@ -50,9 +50,9 @@ in the shape of inkdex's December 2026 guide. Everything here was checked agains
 
 ## Discover
 
-- The rows follow the order of the owner's Aidoku source, with the popular rows and Recommended this
-  source already had kept beside them. Opening the page is 12 requests, about 4 seconds, and the API did
-  not ask to wait.
+- The owner chose the order: Popular All Time, then Daily, Weekly and Monthly chips, and Most Boosted
+  under Browse Tags. Opening the page is 9 requests, one for each row that lists titles or tags. The
+  popular chips and Genres send none until they are tapped, and a tap sends one.
 - Trending is `queryLatestPageStatus`, which is what the website's own Trending tab asks for. It takes
   its search as a variable: an inline `type: "manga"` is rejected. It can repeat a title between pages.
 - Most Saved and Most Boosted are `siteRankSlot: "bookmarked"` and `"boostedMonthly"`. An unknown slot is
@@ -61,19 +61,26 @@ in the shape of inkdex's December 2026 guide. Everything here was checked agains
 - The anime row counts seasons by quarter, like the website, so winter starts in January.
 - `lastChapterInfo` is the last chapter uploaded, often an old one, so cards show the total instead.
 
-> ⚠️ `queryTags` answers with no tags at all, and no error, when `slug` is not in the query. Tags are
-> searched by name all the same: slugs with a changed character, such as `theme:chef_s` for `Chef/s`, find
-> nothing. Magazines are listed as tags but only the `magazine` field finds them.
+- Browse Tags is `queryTags`, as on the website, which swaps the tags every so often. A tapped tag opens
+  `queryListForTag`, also as on the website. Searching by tag name is not the same list: Gay Uke has 39
+  titles there and 3 in the search. A title, another sort or any filter goes back to the search.
+
+> ⚠️ `queryTags` answers with no tags at all, and no error, when `slug` is not in the query.
+
+> ⚠️ `queryListForTag` is empty for names with a slash or hyphen, such as `Chef/s`, and so is the website
+> ("No titles found"). Those are searched by name, which works. Magazines are never found as tags, only by
+> the `magazine` field.
 
 ## Title pages
 
-- Related titles need a second request, `mangasWithIds`. It ignores the adult setting (the website's own switch only hides `isAdult` titles, so smut and yaoi stay in lists) and returns
+- Related titles need a second request, `mangasWithIds`, sent only when a title has relations, an author or genres. It ignores the adult setting (the website's own switch only hides `isAdult` titles, so smut and yaoi stay in lists) and returns
   titles without chapters or covers, so the parser drops those. `doujinshi` relations are left out:
   One Piece has 103 related titles, and 47 without them. One title can be listed under two relations.
 - `authors` matches whole names exactly as the site spells them: `Oda Eiichiro` finds titles,
   `Eiichiro Oda` and `oda eiichiro` find none. An empty list returns every title.
-- The website's similar titles search for every genre at once, which found only the title itself for
-  One Piece and Overgeared, so they are left out.
+- You May Also Like is the website's search for titles that share every genre, sent in the same request.
+  Titles with many genres have none, on the website too: Global Awakening has 6, One Piece and
+  Overgeared "No similar titles found".
 
 ## Titles and search
 
