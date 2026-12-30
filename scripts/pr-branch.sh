@@ -11,8 +11,8 @@
 # New source: branch feature/<name>, version 1.0.0. Upstream source: branch fix/<name>[-<topic>],
 # the version after upstream's. --add puts a review fix on the pushed branch as a new commit.
 # --site-blocked goes on when Cloudflare alone stopped the live tests, which the PR has to mention.
-# inkdex wants commit messages and pull requests written by a person, so the message is the
-# person's own words, and the script never opens a pull request.
+# inkdex wants pull requests written by a person, who also reads a drafted commit message before
+# opening one, so the script never opens a pull request.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

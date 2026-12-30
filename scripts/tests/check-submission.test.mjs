@@ -64,6 +64,17 @@ void test("a new source with its test and README line is clean", () => {
   assert.deepEqual(checkSubmission({ cwd, name: "Demo", base: "upstream" }), []);
 });
 
+void test("a tool named as co-author fails, a person passes", () => {
+  const { cwd, write, commit } = repo();
+  const problems = () => checkSubmission({ cwd, name: "Zulu", base: "upstream" });
+  write("src/Zulu/pbconfig.ts", 'export default { version: "1.0.0-alpha.5" };\n');
+  commit("fix(Zulu): Repair search\n\nCo-Authored-By: Jean <jean@example.com>");
+  assert.deepEqual(problems(), []);
+  write("src/Zulu/main.ts", "x\n");
+  commit("fix(Zulu): Repair covers\n\nCo-Authored-By: Claude <a@example.com>");
+  assert.ok(problems().some((problem) => problem.includes("names a tool")));
+});
+
 void test("a commit outside the source fails even when a later commit reverts it", () => {
   const { cwd, write, commit } = repo();
   write("src/Demo/pbconfig.ts", 'export default { version: "1.0.0-alpha.1" };\n');

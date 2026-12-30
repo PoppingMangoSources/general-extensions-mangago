@@ -63,6 +63,13 @@ export function checkSubmission({
     ) {
       problems.push(`${short} "${subject}" is not a Conventional Commit (type(Scope): summary)`);
     }
+    if (
+      /^(co-authored-by:.*\b(claude|anthropic|codex|openai|chatgpt|copilot|cursor|gemini)\b|claude-session:)/im.test(
+        run(cwd, "log", "-1", "--format=%b", commit),
+      )
+    ) {
+      problems.push(`${short} names a tool as an author: inkdex's AI policy forbids it`);
+    }
     for (const file of run(
       cwd,
       "diff-tree",

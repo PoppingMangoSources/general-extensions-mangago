@@ -15,17 +15,23 @@ import fs from "node:fs";
 import path from "node:path";
 
 const CANONICAL_SAFE_ID = "/[^a-zA-Z0-9._\\-@()[\\]%?#+=/&:]/g";
+// Every file but main.ts and pbconfig.ts may become a directory of the same name.
+const SPLITTABLE = ["models", "network", "parsers", "forms", "utils"];
 const TOP_LEVEL = new Set([
   "main.ts",
-  "models.ts",
-  "network.ts",
-  "parsers.ts",
-  "forms.ts",
-  "forms",
-  "utils.ts",
   "pbconfig.ts",
   "static",
+  ...SPLITTABLE,
+  ...SPLITTABLE.map((name) => `${name}.ts`),
 ]);
+// Each method the app only calls when the source declares the intent beside it.
+const INTENT_METHODS = {
+  getChapters: /\bCHAPTER_PROVIDING\b/,
+  getSearchResults: /\bSEARCH_RESULT_PROVIDING\b/,
+  getDiscoverSections: /\bDISCOVER_SECTION_PROVIDING\b/,
+  getSettingsForm: /\bSETTINGS_FORM_PROVIDING\b/,
+  cloudflareBypassCompleted: /\bCLOUDFLARE_BYPASS_PROVIDING\b/,
+};
 // The header inkdex moved to on 2026-12-25, and the one our older sources still have.
 const REUSE_HEADER =
   /^\/\/ SPDX-FileCopyrightText: .+\n\/\/\n\/\/ SPDX-License-Identifier: AGPL-3\.0-or-later\n/;
@@ -75,7 +81,9 @@ export const RULES = {
   timer: "N",
   "static-class": "F",
   "pbconfig-name": "N",
+  "pbconfig-description": "N",
   "pbconfig-capabilities": "F",
+  "undeclared-intent": "F",
   "raw-fetch": "F",
   // The toolchain's test VM labels TextDecoder/TextEncoder "provided by the app", but no device
   // probe confirms it and merged sources use Application.arrayBufferToUTF8String.
@@ -115,6 +123,18 @@ export const RULES = {
   "module-let": "N",
   "form-name": "N",
   "shared-utils": "N",
+  "rate-limiter": "N",
+  "cloudflare-check": "N",
+  "main-only-class": "N",
+  "models-logic": "N",
+  "models-only": "N",
+  // celarye reviewed Batcave's hash table and id patterns beside their functions without a comment.
+  "local-constant": "N",
+  "class-use": "N",
+  "settings-access": "N",
+  // The guide allows an input that changes how the body is read, and helpers it lists.
+  "parser-parameters": "N",
+  "single-use-function": "N",
 };
 
 // inkdex's CONTRIBUTING.md (2026-12) and the reviews since. Older sources break most of them, so
@@ -133,6 +153,14 @@ const SUBMISSION = new Set([
   "module-let",
   "form-name",
   "shared-utils",
+  "pbconfig-description",
+  "rate-limiter",
+  "cloudflare-check",
+  "main-only-class",
+  "models-logic",
+  "models-only",
+  "class-use",
+  "settings-access",
 ]);
 
 // Blanks comments and string contents so code rules cannot match inside a WebView script
@@ -351,26 +379,48 @@ export function checkSource(root, name, { base, submission } = {}) {
       );
     }
     const language = config.match(/\blanguage:\s*["'`]([^"'`]*)["'`]/)?.[1];
-    if (language !== undefined && !/^(multi|[a-z]{2,3}(-[a-z0-9]{2,8})*)$/.test(language)) {
+    if (language !== undefined && !/^(multi|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$/.test(language)) {
       add(
         "pbconfig-language",
         configFile,
         undefined,
-        `language "${language}" must be a lowercase IETF tag or "multi"`,
+        `language "${language}" must be an IETF tag, such as "en" or "pt-BR", or "multi"`,
       );
     }
     const displayName = config.match(/\bname:\s*["'`]([^"'`]*)["'`]/)?.[1];
     const letters = (text) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
-    if (
-      displayName !== undefined &&
-      (/\s/.test(displayName) || letters(displayName) !== letters(name))
-    ) {
+    // A directory may add the TLD when two websites share a name (ExtWebsiteCom).
+    if (displayName !== undefined && !letters(name).startsWith(letters(displayName))) {
       add(
         "pbconfig-name",
         configFile,
         undefined,
-        `name "${displayName}": use the website's name as one word, matching the directory "${name}" (celarye, #186)`,
+        `name "${displayName}" is not the directory "${name}": use the website's name for both`,
       );
+    }
+    const description = config.match(/\bdescription:\s*["'`]([^"'`]*)["'`]/)?.[1];
+    // A source for one other language describes itself in that language (#156).
+    if (
+      description !== undefined &&
+      /^(en|multi)\b/.test(language ?? "en") &&
+      !/^Extension that pulls content from [\w-]+(\.[\w-]+)+\.$/.test(description)
+    ) {
+      add(
+        "pbconfig-description",
+        configFile,
+        undefined,
+        `description "${description}": write "Extension that pulls content from <domain>."`,
+      );
+    }
+    const main = fs.existsSync(mainFile) ? splitSource(fs.readFileSync(mainFile, "utf8")).code : "";
+    for (const [method, intent] of Object.entries(INTENT_METHODS)) {
+      if (new RegExp(`^  (?:async )?${method}\\s*\\(`, "m").test(main) && !intent.test(config))
+        add(
+          "undeclared-intent",
+          configFile,
+          undefined,
+          `main.ts has ${method}, but the app never calls it without its SourceIntents capability`,
+        );
     }
     const capabilities = config.match(/\bcapabilities:\s*([^\n]*)/)?.[1];
     if (capabilities !== undefined && !capabilities.trimStart().startsWith("[")) {
@@ -453,18 +503,19 @@ export function checkSource(root, name, { base, submission } = {}) {
         "layout",
         path.join(dir, entry),
         undefined,
-        `"${entry}" is outside the canonical file set (pbconfig/main/models/network/parsers/forms/utils/static)`,
+        `"${entry}" is outside the guide's file set (pbconfig/main/models/network/parsers/forms/utils/static)`,
       );
   }
   for (const sub of walk(dir).map((file) => path.dirname(file))) {
     const base = path.basename(sub);
-    if (["utils", "forms"].includes(base) && fs.readdirSync(sub).length === 1) {
+    if (SPLITTABLE.includes(base) && fs.readdirSync(sub).length === 1) {
       add("single-file-dir", sub, undefined, `${base}/ holds one file: use ${base}.ts`);
     }
   }
 
   const urlConstants = new Map();
   const files = walk(dir).filter((file) => file.endsWith(".ts"));
+  checkWholeSource({ add, dir, files, config });
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
     const { code, strings, comments } = splitSource(text);
@@ -715,7 +766,7 @@ export function checkSource(root, name, { base, submission } = {}) {
         "makeRequest accepts the whole 2xx range: `status < 200 || status >= 300`",
       );
     checkGuidelines({ add, file, relative, text, code, at });
-    if (path.basename(file) === "parsers.ts") {
+    if (roleOf(relative) === "parsers") {
       for (const m of matches(code, /\bDate\.now\s*\(|\bnew\s+Date\s*\(\s*\)/))
         add(
           "parse-time-date",
@@ -764,12 +815,60 @@ export function checkSource(root, name, { base, submission } = {}) {
   return findings;
 }
 
+// "parsers.ts" and "parsers/chapters.ts" have the same role.
+const roleOf = (relative) => relative.split(path.sep)[0].replace(/\.ts$/, "");
+
+// The parts of inkdex's CONTRIBUTING.md that need every file of the source.
+function checkWholeSource({ add, dir, files, config }) {
+  const parts = files.map((file) => {
+    const { code, strings } = splitSource(fs.readFileSync(file, "utf8"));
+    return { file, role: roleOf(path.relative(dir, file)), code, strings };
+  });
+  const network = parts.filter(({ role }) => role === "network");
+  if (network.length) {
+    if (!network.some(({ code }) => /\bnew\s+BasicRateLimiter\s*\(/.test(code)))
+      add(
+        "rate-limiter",
+        network[0].file,
+        undefined,
+        "requests are always rate limited: export a BasicRateLimiter from network.ts",
+      );
+    if (
+      /\bCLOUDFLARE_BYPASS_PROVIDING\b/.test(config ?? "") &&
+      !network.some(({ strings }) => strings.includes("cf-mitigated"))
+    )
+      add(
+        "cloudflare-check",
+        network[0].file,
+        undefined,
+        'the source offers a Cloudflare bypass, but makeRequest never checks the "cf-mitigated" header',
+      );
+  }
+
+  const all = parts.map(({ code }) => code).join("\n");
+  for (const { file, code } of parts) {
+    for (const m of matches(code, /^(export\s+)?(?:async\s+)?function\s+(\w+)/m)) {
+      const [, exported, name] = m;
+      // What the guide asks for by name: a parser per response, makeRequest, setting accessors.
+      if (exported && /^(?:(?:parse|get|set)[A-Z]\w*|makeRequest)$/.test(name)) continue;
+      const uses = [...matches(all, new RegExp(`(?<![\\w.])${name}\\b`))].length;
+      if (uses === 2)
+        add(
+          "single-use-function",
+          file,
+          lineOf(code, m.index),
+          `${name} is used once: write it where it is used, unless that is harder to read`,
+        );
+    }
+  }
+}
+
 // The parts of inkdex's CONTRIBUTING.md that can be read off one file.
 function checkGuidelines({ add, file, relative, text, code, at }) {
   const note = (rule, regex, message, from = code) => {
     for (const m of matches(from, regex)) add(rule, file, at(m.index), message);
   };
-  const role = relative.split(path.sep)[0].replace(/\.ts$/, "");
+  const role = roleOf(relative);
 
   if (role === "network") {
     note(
@@ -796,6 +895,50 @@ function checkGuidelines({ add, file, relative, text, code, at }) {
       "a parser takes only the response body: main.ts adds the title, chapter and page, and sends requests",
     );
   }
+  if (role === "parsers") {
+    note(
+      "parser-parameters",
+      /^export\s+(?:async\s+)?function\s+parse\w*\s*\([^(),]*,\s*\w[^)]*\)/m,
+      "a parser takes only the response body, unless another value changes how it has to be read",
+    );
+  }
+  if (role === "models") {
+    note(
+      "models-logic",
+      /^(?:export\s+)?(?:async\s+)?function\s+\w+|^(?:export\s+)?const\s+\w+[^=\n]*=\s*(?:async\s*)?(?:\([^()]*\)|\w+)\s*(?::[^=\n]+)?=>/m,
+      "models.ts holds types and constants, no logic",
+    );
+  } else if (role !== "pbconfig") {
+    note(
+      "models-only",
+      /^(?:(?:export\s+)?(?:type\s+\w+(?:<[^=\n]*>)?\s*=|interface\s+\w+)|export\s+const\s+[A-Z][A-Z0-9_]*\b)/m,
+      "types and constants live in models.ts",
+    );
+    note(
+      "local-constant",
+      /^const\s+[A-Z][A-Z0-9_]*\b/m,
+      "constants live in models.ts; a table or pattern beside its only function passed review (#309)",
+    );
+  }
+  if (role === "main") {
+    note(
+      "main-only-class",
+      /^(?:export\s+)?(?:async\s+)?function\s+\w+|^(?:export\s+)?const\s+[a-z]\w*\s*[:=]/m,
+      "main.ts holds the extension class and its instance, nothing else",
+    );
+  }
+  if (role !== "forms" && role !== "network") {
+    note(
+      "settings-access",
+      /\bApplication\.[gs]etState\s*\(/,
+      "read and save a setting only through its get and set function in forms.ts",
+    );
+  }
+  note(
+    "class-use",
+    /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+\w+(?:<[^{]*>)?\s*\{/m,
+    "classes are only for the extension, interceptors and forms: use functions",
+  );
   if (role === "main") {
     note(
       "main-parsing",

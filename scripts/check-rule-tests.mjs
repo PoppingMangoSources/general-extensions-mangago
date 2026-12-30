@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Fails when a check-sources.mjs rule has no test that notices it switched off. Each add() call is
-// disabled in turn in a temporary copy of scripts/, and the rule tests run against that copy.
+// Fails when a check-sources.mjs rule has no test that notices it switched off. Each add() and
+// note() call is disabled in turn in a temporary copy of scripts/, and the rule tests run against that copy.
 //
 //   node scripts/check-rule-tests.mjs
 
@@ -31,7 +31,7 @@ async function passesWith(text) {
 }
 
 const original = fs.readFileSync(path.join(ROOT, "scripts/check-sources.mjs"), "utf8");
-const calls = [...original.matchAll(/(?<=[\s)])add\((?=\s*(?:"|rule,))/g)];
+const calls = [...original.matchAll(/(?<=[\s)])(?:add|note)\((?=\s*(?:"|rule,))/g)];
 const untested = [];
 if (!(await passesWith(original))) throw new Error(`${TEST} fails before any rule is switched off`);
 
