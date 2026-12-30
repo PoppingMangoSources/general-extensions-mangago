@@ -60,7 +60,8 @@ one API response saved in July 2026 on `.cc` match the table. Two fields come fr
   hyphens silently changes the API filter. Percent-encode those characters instead. Existing
   novel and chapter identifiers in sampled responses are unchanged.
 - **Defaults are fallbacks.** Explicit search genres replace the stored defaults; an explicit
-  empty object clears them. Apply visibility settings to every Discover feed and URL search.
+  empty object clears them. A genre tapped on Discover drops the included defaults and keeps the hidden ones.
+  Apply visibility settings to every Discover feed; a pasted link opens its novel whatever they hide.
   Filter metadata uses no undefined-valued entries, and local filtering does not change paging.
 - **The genre-match control already works.** SDK alpha.94 `SelectSection` mutates its supplied
   array in place. No extra callback is needed. A test invokes the real SDK-generated selector.
@@ -79,6 +80,8 @@ one API response saved in July 2026 on `.cc` match the table. Two fields come fr
 - **HTTP 200 can contain an upstream challenge.** LOTM native chapter 1438 contains the novel title,
   a chapter heading, then `Security Check Required` and `Please complete the security check`.
   Reject this known placeholder with a useful message; it is not a Paperback Cloudflare response.
+- **A copy can say only that it wasn't found.** The site counts text under 60 characters with "not found"
+  or "does not exist" as missing, and so does `toXhtml`, unless the chapter has images.
 - **Empty markup is empty content.** Reject blank mirror paragraphs before opening the reader;
   normalize void elements and entities to XML-valid namespaced XHTML.
 - **Covers fall back to `/api/novels/<id>/cover`** when a record has no `cover_url`, so the bridge never
@@ -107,13 +110,21 @@ later: hiding watermarks and choosing chapter sources.
 Restored in alpha.65 after `npm run compare -- NovelArchive 4ea741d0` against the version before the
 rewrite: the chapter title above the text, `Chap`/`Episode`/bare-number chapter names, comma numbers in
 the latest release, clean alternative titles, the text `views` fallback, `//` and relative image links,
-upper case genre id codes (saved default genres use them), and Hide Adult on pasted links. Novel ids can be
+and upper case genre id codes (saved default genres use them). Novel ids can be
 UUIDs with hyphens. Changed on purpose: names without a number lose their leading colon, `Unknown` authors
 are hidden, and the title page shows the number of ratings without repeating the rating.
 
+Compared again for alpha.66 with our merged Aidoku source and the NovelArchive source in Mana-Core/Books.
+**Hide Adult Novels is on by default** (owner's call), and one search can turn it off, as on the site and in
+both others. Because of that default, a pasted link no longer hides an adult novel: it would return nothing
+for everyone who never opened the settings. Taken over: the larger of `chapter_names` and `total_chapters`
+(Aidoku), and copies that only say "not found" (Mana). Left out: skipping a failed or slow mirror, since the
+guide lets errors through; falling back to another copy, since every copy is already listed as a version; and
+the chapter source setting, since the app picks between versions itself.
+
 ## Verification
 
-Offline, alpha.65: types, lint, format, the source rules and 21 unit tests covering subtitles, status, home
+Offline, alpha.66: types, lint, format, the source rules and 22 unit tests covering subtitles, status, home
 cards, Hide MTL, ids, mirror order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
 and the security placeholder.
 
@@ -121,7 +132,7 @@ Live, alpha.61 (2026-11-09): the six default tests, all Discover sections, sorts
 matching, and native and mirror chapter 1 of LOTM (`69faadd3a5f4c7d1b734d49f`) and Ghost Story
 (`6a162ec14f942c668d69a598`).
 
-Unverified: alpha.65 against the live site (Cloudflare refuses the cloud sandbox outright, in a browser
+Unverified: alpha.66 against the live site, novels with fewer names than chapters (Cloudflare refuses the cloud sandbox outright, in a browser
 too) and anything on a device.
 
 ## Title page details, 2026-11-22

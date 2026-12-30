@@ -23,6 +23,7 @@ import {
 } from "@paperback/types";
 
 import {
+  getDefaultGenres,
   getDefaultSearch,
   getHideAdultNovels,
   getHideMtl,
@@ -97,6 +98,9 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     switch (section.id) {
       case "genres": {
         const body = await makeRequest({ url: `${API_URL}/genres`, method: "GET" });
+        const hiddenGenres = Object.fromEntries(
+          Object.entries(getDefaultGenres()).filter(([, state]) => state === "excluded"),
+        );
         return {
           items: parseGenres(body)
             .map((genre): DiscoverSectionItem => ({
@@ -104,7 +108,10 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
               name: genre.title,
               searchQuery: {
                 title: "",
-                metadata: { ...getDefaultSearch(), genres: { [genre.id]: "included" } },
+                metadata: {
+                  ...getDefaultSearch(),
+                  genres: { ...hiddenGenres, [genre.id]: "included" },
+                },
               },
               contentRating: parseContentRating([genre.title]),
             }))
@@ -206,9 +213,6 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
       )?.[1];
     if (linkedId) {
       const { mangaInfo } = await this.getMangaDetails(linkedId);
-      if (getHideAdultNovels() && mangaInfo.contentRating !== ContentRating.EVERYONE) {
-        return { items: [] };
-      }
       return {
         items: [
           {
@@ -247,7 +251,7 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     const search = { ...getDefaultSearch(), ...query?.metadata };
     const included = filterGenres(search.genres, "included");
     const excluded = filterGenres(search.genres, "excluded");
-    if (getHideAdultNovels()) excluded.push(...ADULT_GENRES);
+    if (search.hideAdult) excluded.push(...ADULT_GENRES);
 
     const url = new URL(API_URL).setQueryItem("page", String(page)).setQueryItem("per_page", "30");
     const title = query?.title.trim();

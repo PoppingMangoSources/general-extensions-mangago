@@ -60,6 +60,7 @@ export type GenreStates = Record<string, "included" | "excluded">;
 export type SearchMetadata = {
   status: string;
   source: string;
+  hideAdult: boolean;
   genreMatch: string;
   genres: GenreStates;
 };

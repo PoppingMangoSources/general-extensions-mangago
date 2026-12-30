@@ -47,7 +47,7 @@ Object.defineProperty(globalThis, "Application", {
 });
 
 // The network module reads stored cookies as soon as it loads
-const { SearchForm, setDefaultGenres, setHideAdultNovels, setHideMtl } =
+const { getHideAdultNovels, SearchForm, setDefaultGenres, setHideAdultNovels, setHideMtl } =
   await import("../../src/NovelArchive/forms");
 const { NovelArchive } = await import("../../src/NovelArchive/main");
 const { makeRequest } = await import("../../src/NovelArchive/network");
@@ -185,13 +185,35 @@ void test("views fall back to the text field", () => {
   assert.equal(list({}), undefined);
 });
 
-void test("a pasted link keeps a hyphenated ID and respects Hide Adult Novels", async () => {
+void test("a pasted link keeps a hyphenated ID and opens a novel that browsing hides", async () => {
   const id = "004fb9d9-bbe0-4ff9-984a-da3cabcee62b";
   const query = { title: `https://novelarchive.st/novel?id=${id}` };
   reply = () => ({ novel: { ...novel, id, genres: "Adult" } });
   assert.equal((await NovelArchive.getSearchResults(query, undefined)).items[0].mangaId, id);
   setHideAdultNovels(true);
-  assert.deepEqual((await NovelArchive.getSearchResults(query, undefined)).items, []);
+  assert.equal((await NovelArchive.getSearchResults(query, undefined)).items[0].mangaId, id);
+});
+
+void test("adult novels are hidden until a reader or a single search shows them", async () => {
+  delete state.novelarchive_hide_adult;
+  assert.equal(getHideAdultNovels(), true);
+  reply = () => ({ novels: [novel] });
+  await NovelArchive.getSearchResults({ title: "" }, undefined);
+  assert.match(requests.at(-1)!.searchParams.get("genres_exclude")!, /^adult,smut,mature,/);
+
+  const metadata = new SearchForm(undefined, [], []).getSearchQueryMetadata();
+  assert.equal(metadata.hideAdult, true);
+  await NovelArchive.getSearchResults(
+    { title: "", metadata: { ...metadata, hideAdult: false } },
+    undefined,
+  );
+  assert.equal(requests.at(-1)?.searchParams.get("genres_exclude"), null);
+  // Metadata saved before the search had this option follows the setting
+  await NovelArchive.getSearchResults(
+    { title: "", metadata: { status: "ongoing" } as never },
+    undefined,
+  );
+  assert.match(requests.at(-1)!.searchParams.get("genres_exclude")!, /^adult,/);
 });
 
 void test("alternative titles are listed once and leave out the main title", () => {
@@ -245,7 +267,11 @@ void test("chapters use the position as ID and the printed number and title", ()
     "100 Days",
   ];
   assert.deepEqual(
-    parseChapters(details({ chapter_names: names })).map((c) => [c.chapterId, c.chapNum, c.title]),
+    parseChapters(details({ chapter_names: names, total_chapters: "8" })).map((c) => [
+      c.chapterId,
+      c.chapNum,
+      c.title,
+    ]),
     [
       ["1", 0, "Prologue"],
       ["2", 1.5, "Interlude"],
@@ -260,6 +286,16 @@ void test("chapters use the position as ID and the printed number and title", ()
   assert.deepEqual(
     parseChapters(details({ chapter_names: [], total_chapters: "2" })).map((c) => c.chapNum),
     [1, 2],
+  );
+  assert.deepEqual(
+    parseChapters(details({ chapter_names: ["Chapter 1 - One"], total_chapters: "2" })).map((c) => [
+      c.chapterId,
+      c.title,
+    ]),
+    [
+      ["1", "One"],
+      ["2", undefined],
+    ],
   );
   assert.deepEqual(
     parseSourceChapters(
@@ -293,6 +329,12 @@ void test("a chapter without text and a saved security check are errors", () => 
     () => parseSourceChapterDetails(JSON.stringify({ content_html: "<p><br></p>" })),
     /No text found/,
   );
+  assert.throws(
+    () => parseChapterDetails(JSON.stringify({ chapter: { content: "Chapter not found." } })),
+    /No text found/,
+  );
+  const story = `The key was not found, and ${"the search went on. ".repeat(4)}`;
+  assert.match(parseChapterDetails(JSON.stringify({ chapter: { content: story } })), /not found/);
   assert.throws(
     () =>
       parseChapterDetails(
@@ -344,8 +386,8 @@ void test("Discover sections keep the owner's order and apply the settings", asy
   );
 });
 
-void test("the genre section hides adult genres and searches only the tapped genre", async () => {
-  setDefaultGenres({ horror: "included" });
+void test("the genre section hides adult genres, and a tapped genre keeps the hidden ones", async () => {
+  setDefaultGenres({ horror: "included", harem: "excluded" });
   setHideAdultNovels(true);
   reply = () => ({
     genres: [
@@ -364,6 +406,7 @@ void test("the genre section hides adult genres and searches only the tapped gen
   const metadata = item.searchQuery.metadata as never;
   await NovelArchive.getSearchResults({ title: "", metadata }, undefined);
   assert.equal(requests.at(-1)?.searchParams.get("genres_include"), "slice of life");
+  assert.match(requests.at(-1)!.searchParams.get("genres_exclude")!, /^harem,adult,/);
 });
 
 void test("hiding MTL drops titles and chapters that say so, unless the search asks for them", async () => {
@@ -372,7 +415,8 @@ void test("hiding MTL drops titles and chapters that say so, unless the search a
     if (url.pathname.endsWith("/sources")) return { sources: [{ id: "mirror" }] };
     if (url.pathname.endsWith("/chapters")) return { chapters: [{ number: 1, title: "mtl" }] };
     if (url.pathname.endsWith("/abc")) {
-      return { novel: { ...novel, chapter_names: ["Chapter 1 - One [MTL]", "Chapter 2 - Mtlx"] } };
+      const chapter_names = ["Chapter 1 - One [MTL]", "Chapter 2 - Mtlx"];
+      return { novel: { ...novel, chapter_names, total_chapters: "2" } };
     }
     return { novels: [novel, mtl], pagination: { has_next: true } };
   };
@@ -400,6 +444,7 @@ void test("search sends every filter, and genres picked in a search replace the 
     {
       status: "completed",
       source: "mirror",
+      hideAdult: false,
       genreMatch: "any",
       genres: { [toGenreId("Slice of Life")]: "included", adult: "excluded" },
     },
@@ -455,7 +500,8 @@ void test("chapters of every source are sorted together and open their own copy"
     }
     if (url.pathname.includes("/sources/")) return { content_html: "<p>Mirror</p>" };
     if (url.pathname.includes("/chapters/")) return { chapter: { content: "Native" } };
-    return { novel: { ...novel, chapter_names: ["Chapter 1 - Start", "Chapter 3 - Next"] } };
+    const chapter_names = ["Chapter 1 - Start", "Chapter 3 - Next"];
+    return { novel: { ...novel, chapter_names, total_chapters: "2" } };
   };
   const chapters: Chapter[] = await NovelArchive.getChapters(manga);
   assert.deepEqual(

@@ -113,3 +113,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: NovelArchive (alpha.65) returns to the owner's home order with ratings, authors and views on featured cards, shows the status with a capital, adds Hide MTL, has an icon that reads on light backgrounds, and gets back what the rewrite dropped.
 - 2026-12-30: `npm run preview` saves a source's live covers and pages as one image, and `npm run check:rules` proves every source rule has a test that can fail.
 - 2026-12-30: `npm run compare` prints what readers would see change between two versions of a source, and `review-source.sh` runs it.
+- 2026-12-30: NovelArchive (alpha.66) hides adult novels by default with a switch per search, keeps hidden genres when a genre is tapped, opens pasted links whatever is hidden, lists chapters that have no name yet, and rejects copies that only say they weren't found.

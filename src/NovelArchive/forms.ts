@@ -17,7 +17,7 @@ import {
 import { GENRE_MATCHES, STATUSES, type GenreStates, type SearchMetadata } from "./models";
 
 export function getHideAdultNovels(): boolean {
-  return (Application.getState("novelarchive_hide_adult") as boolean | undefined) ?? false;
+  return (Application.getState("novelarchive_hide_adult") as boolean | undefined) ?? true;
 }
 
 export function setHideAdultNovels(value: boolean): void {
@@ -41,7 +41,13 @@ export function setDefaultGenres(value: GenreStates): void {
 }
 
 export function getDefaultSearch(): SearchMetadata {
-  return { status: "all", source: "all", genreMatch: "all", genres: getDefaultGenres() };
+  return {
+    status: "all",
+    source: "all",
+    hideAdult: getHideAdultNovels(),
+    genreMatch: "all",
+    genres: getDefaultGenres(),
+  };
 }
 
 export class SettingsForm extends Form {
@@ -133,6 +139,14 @@ export class SearchForm extends AdvancedSearchForm {
           maxItemCount: 1,
           onValueChange: closureSelector(this, "source", async (value) => {
             this.search.source = value[0] ?? "all";
+          }),
+        }),
+        ToggleRow("hideAdult", {
+          title: "Hide Adult Novels",
+          value: this.search.hideAdult,
+          onValueChange: closureSelector(this, "hideAdult", async (value) => {
+            this.search.hideAdult = value;
+            this.reloadForm();
           }),
         }),
       ]),

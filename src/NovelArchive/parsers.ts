@@ -199,13 +199,12 @@ export function parseMangaDetails(body: string): MangaInfo {
 export function parseChapters(body: string): ParsedChapter[] {
   const { novel } = JSON.parse(body) as NovelResponse;
 
-  // The website numbers the chapters itself when it has no names for them
-  const names = novel.chapter_names?.length
-    ? novel.chapter_names
-    : Array.from({ length: Number(novel.total_chapters) || 0 }, () => "");
+  // Some novels have fewer names than chapters, or none at all
+  const names = novel.chapter_names ?? [];
+  const length = Math.max(names.length, Number(novel.total_chapters) || 0);
 
-  return names.map((name, index) => {
-    const { chapNum, title } = parseChapterName(name);
+  return Array.from({ length }, (_, index) => {
+    const { chapNum, title } = parseChapterName(names[index] ?? "");
     return {
       // The reader uses the position, even when the name has a different number
       chapterId: String(index + 1),
@@ -273,8 +272,10 @@ export function parseSourceChapterDetails(body: string): string {
 }
 
 function toXhtml($: cheerio.CheerioAPI): string {
-  const text = $.root().text();
-  if (!text.trim() && $("img").length === 0) throw new Error("No text found for this chapter");
+  const text = $.root().text().trim();
+  // The website also counts a copy that only says it wasn't found as missing
+  const isMissing = !text || (text.length < 60 && /not\s+found|does\s+not\s+exist/i.test(text));
+  if (isMissing && $("img").length === 0) throw new Error("No text found for this chapter");
   // Some chapters were saved while the original website asked for a security check
   if (/Security Check Required\s*Please complete the security check/i.test(text)) {
     throw new Error("The website has a security check instead of the text of this chapter");
