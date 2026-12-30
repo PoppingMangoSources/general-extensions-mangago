@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-30T18:56:09.508Z",
+  "buildTime": "2026-12-30T19:59:22.537Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -334,8 +334,8 @@
     },
     {
       "name": "NovelArchive",
-      "description": "Extension that pulls content from novelarchive.st.",
-      "version": "1.0.0-alpha.66",
+      "description": "Extension that pulls content from novelarchive.st. It archives novels from many translation sites, so it has both official and machine translations (MTL). Turn on Hide MTL in the settings to hide the MTL.",
+      "version": "1.0.0-alpha.69",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "SAFE",
@@ -346,7 +346,38 @@
         64,
         32
       ],
-      "badges": [],
+      "badges": [
+        {
+          "label": "Novel",
+          "textColor": "#000000",
+          "backgroundColor": "#8b5cf6"
+        },
+        {
+          "label": "Light Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#7c3aed"
+        },
+        {
+          "label": "Web Novel",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#9333ea"
+        },
+        {
+          "label": "Fast Release",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#15803d"
+        },
+        {
+          "label": "Aggregator",
+          "textColor": "#FFFFFF",
+          "backgroundColor": "#1d4ed8"
+        },
+        {
+          "label": "Good Translations",
+          "textColor": "#000000",
+          "backgroundColor": "#fbbf24"
+        }
+      ],
       "developers": [
         {
           "name": "Popmango",
