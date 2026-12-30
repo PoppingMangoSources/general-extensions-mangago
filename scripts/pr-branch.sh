@@ -11,8 +11,8 @@
 # New source: branch feature/<name>, version 1.0.0. Upstream source: branch fix/<name>[-<topic>],
 # the version after upstream's. --add puts a review fix on the pushed branch as a new commit.
 # --site-blocked goes on when Cloudflare alone stopped the live tests, which the PR has to mention.
-# inkdex wants commit messages and pull requests written by a person, so the message is the
-# person's own words, and the script never opens a pull request.
+# inkdex wants pull requests written by a person, who also reads a drafted commit message before
+# opening one, so the script never opens a pull request.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -124,7 +124,9 @@ node "$ROOT/scripts/check-submission.mjs" --cwd "$WORKTREE" --source "$NAME" "${
 echo "Built $BRANCH at $WORKTREE ($(git log -1 --format='%h %s'))."
 if [ "$PUSH" = 1 ]; then
   if [ "$ADD" = 1 ]; then git push origin "$BRANCH"; else git push --force-with-lease origin "$BRANCH"; fi
-  if gh workflow run inkdex-compliance.yaml --ref 0.9/stable -f branch="$BRANCH" 2>/dev/null; then
+  # Without -R, gh picks inkdex's repository, because upstream is a remote too.
+  REPO=$(git remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#\1#; s#\.git$##')
+  if gh workflow run inkdex-compliance.yaml -R "$REPO" --ref 0.9/stable -f branch="$BRANCH"; then
     echo "Pushed, and Inkdex Compliance is running on it."
   else
     echo "Pushed. Run the Inkdex Compliance workflow with branch=$BRANCH before opening the PR."

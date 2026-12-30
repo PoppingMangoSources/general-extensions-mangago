@@ -242,8 +242,10 @@ would settle it. In Claude Code the Stop hook enforces the review stamp.
   Never reduce preview sizes or drop features to mask a performance regression; compare the
   previously working revision and measure the changed path first.
 
-- **inkdex wants people to write commit messages, pull requests and replies**, and can close a PR or ban
-  a contributor over it, so an agent gives the person the facts and never the wording. Commits on our own
+- **inkdex wants people to write pull request titles, descriptions, issues and replies**, and can close a
+  PR or ban a contributor over it, so an agent gives the person the facts and never the wording. **Commit
+  messages are the one exception** (AI policy, 2026-12-30): an agent may draft a short, technical, accurate
+  Conventional Commit, and the person reads and edits it before opening the PR. Commits on our own
   branches are not affected. The `Assisted-by: <Tool>:<model>` trailer is optional. Never merge
   `0.9/stable` into a submission branch; rebase, and answer reviews with new commits.
 - Work lands directly on `0.9/test` (and on `0.9/stable` for agent docs and tooling). Make no

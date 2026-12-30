@@ -328,7 +328,7 @@ const genres = await (this.genresPromise ??= fetchGenres());
 
 - **Single-line import:** `import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/types";`.
 - **Single consistent developers block:** `{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }`. Real, useful support contact, no bare non-copyable URLs.
-- `contentRating` and `language` are **per-site**. `language` is a valid IETF (BCP 47) tag, lowercase, no flags/uppercase (`en`, `es`, `zh-hans`, `multi`). Source-level `contentRating` is MATURE/ADULT if any meaningful subset is.
+- `contentRating` and `language` are **per-site**. `language` is a valid IETF (BCP 47) tag, no flags or names (`en`, `es`, `pt-BR`, `zh-Hans`, `multi`). Source-level `contentRating` fits the majority of the site (`standards.md` section 1).
 - **Set a correct default content rating up front**, a wrong/blurred default (source-level or a "hide adult" setting's default) is a recurring post-merge fix. Pick the sensible default when you write pbconfig/settings, not after a bug report.
 - **Per-title `mangaInfo.contentRating`** comes from that title's own data, set once at the app-return boundary; source default only as fallback. This is distinct from the pbconfig source-level rating.
 - **Derive it with one shared pure `contentRatingForGenres(names)`**, lowercase the title's genres and escalate `EVERYONE → MATURE → ADULT` against adult/mature name lists (or an on-page 18+ badge). Reuse the same function for both the details boundary and discover/search items so badges match; items whose listing carries no genres default to `EVERYONE` (comment why) or the source's global adult toggle.
@@ -341,7 +341,7 @@ const genres = await (this.genresPromise ??= fetchGenres());
 - **Sorting:** keep the site's sort token as `value` on an `as const` `SORT_OPTIONS`; `getSortingOptions` exposes only `{ id, label }`; translate id→token with a small mapper at the call site. If `SORT_OPTIONS` has exactly one consumer, declare it as `{ id, label }` in `models.ts` and return it directly instead (see the single-consumer rule in [§2](#2-file-organization)).
 - **Group settings into correctly-named sections**, combine related rows under one section named for what it controls (e.g. language + browse filters → "Browse Settings"; title-view options → "View Settings"), rather than scattering one-row sections. [review]
 - Verify every title, label, footer, and toggle description against the request behavior it controls. Misleading UI copy is a functional bug, not a wording nit.
-- **pbconfig specifics** (per the Inkdex dev guide): `name` avoids spaces and matches the directory (`anilist.co → AniList`, never the raw domain); the const in `main.ts` (`export const <Name> = new <Name>Extension()`) must equal the directory name; `description` reads `Extension that pulls content from <domain>.`; `language` is a lowercase ISO 639-1 code, `multi` for multi-language; a developer entry needs only `name` (`website` and `github` optional, if both are given only `website` shows).
+- **pbconfig specifics** (per the Inkdex dev guide): `name` is the name the website uses (`anilist.co → AniList`, never the raw domain); the const in `main.ts` (`export const <Name> = new <Name>Extension()`) must equal the directory name; `description` reads `Extension that pulls content from <domain>.`; `language` is an IETF tag, `multi` for multi-language; a developer entry needs only `name` (`website` and `github` optional, if both are given only `website` shows).
 
 ---
 
@@ -371,7 +371,7 @@ The REUSE header in `standards.md` section 2, on every file, tests included.
 ### Commits
 
 - Conventional Commits, **scope = the source name**. Commit type = highest semver impact: `feat`/`refactor` > `fix` > `chore`. Branch names follow Conventional Branch 1.0.0; versions follow Semantic Versioning 2.0.0.
-- A person writes inkdex commit messages; the `Assisted-by:` trailer is optional (`standards.md` section 10). Commits are never co-authored by an agent: no `Co-Authored-By`, session links or "Generated with" lines, anywhere (AGENTS.md section 8).
+- A person writes inkdex pull requests and reads every drafted commit message before opening one; the `Assisted-by:` trailer is optional (`standards.md` section 10). Commits are never co-authored by an agent: no `Co-Authored-By`, session links or "Generated with" lines, anywhere (AGENTS.md section 8).
 - Toolchain: Node.js **24** (matching this repository's workflows) + `npm install` after cloning; the repo's `.oxfmtrc.json`/`.oxlintrc.json` govern format/lint, use them, not your IDE's own formatter (a churned import sort is an instant review flag).
 
 ### Verification gate (run before declaring work done / opening a PR)

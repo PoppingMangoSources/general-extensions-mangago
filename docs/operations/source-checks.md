@@ -2,7 +2,7 @@
 title: Source checks
 type: operation
 created: 2026-11-02
-updated: 2026-11-22
+updated: 2026-12-30
 sources:
   - code: scripts/check-sources.mjs
   - code: scripts/tests/check-sources.test.mjs
@@ -12,7 +12,7 @@ sources:
   - code: .claude/settings.json
   - code: .github/workflows/source-checks.yaml
   - code: .github/workflows/bundle-deploy.yaml
-verified_at: f3d531a1a9d8483bba921f2d32fd4b6cec1f2f88
+verified_at: 5818380f
 ---
 
 # Source checks
@@ -34,16 +34,31 @@ inside a `Metadata` object fail.
 
 ## Our backlog (a note, not a failure, while it is unchanged)
 
-Since 2026-11-22 a spaced `name` or a custom test file that the comparison base already had is a
-NOTE, so it never blocks an unrelated push to that source; changing either still fails. The owner
-keeps the display names (LuaComic stays "Lua Comic"; the id is the folder, so a rename would not
-need a migration, but the label is the owner's choice).
+Since 2026-11-22 a custom test file that the comparison base already had is a NOTE, so it never blocks an
+unrelated push to that source; changing it still fails. A spaced `name` is fine since 2026-12-30: inkdex's
+guide asks for exactly the name the website uses. The owner keeps the display names (LuaComic stays
+"Lua Comic"; the id is the folder, so a rename would not need a migration, but the label is the owner's choice).
 
 - Generated test file replaced by custom cases: BunManga, Chikari, Cocomic, LikeManga, LuaComic,
   MangaHere, MangaHome (no test file at all), MVLEMPYR, Ranobes, RinkoComics, RokariComics,
   StoneScape, VyManga.
-- README does not list: LuaComic, ScansGG, TempleScan. `name` with spaces: LuaComic, TempleScan.
+- README does not list: LuaComic, ScansGG, TempleScan.
 - Cocomic: missing license header. KingOfShojo: empty catch. YaoiMe: `metadata-undefined`.
+
+## inkdex's guide as rules, 2026-12-30
+
+Rules from the December 2026 guide are notes on our sources and failures with `--submission`. They cover the
+description, declared capabilities, the rate limiter, the `cf-mitigated` check, what `main.ts` and `models.ts`
+hold, classes, and settings read outside `forms.ts`. Four stay notes even there, because the guide allows
+exceptions or #309 passed review with them: a parser's second input, a helper used once, a constant beside
+its function, and `SelectRow` `options`. Not checked, because they need the site or a reader: the content
+rating, the request rate, whether the last page comes from the response, and whether an id is the site's own.
+
+> ⚠️ `check-rule-tests.mjs` switches rules off by finding their calls in the text. It matched `add(` only, so
+> the guide's rules, written `note(`, were reported as tested without being tried. A new way to report a
+> finding has to be added to its pattern.
+
+> ⚠️ `gh` picks inkdex's repository here, since `upstream` is a remote. Always pass `-R`.
 
 ## Repository and commit gates
 

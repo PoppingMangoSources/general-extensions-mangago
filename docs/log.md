@@ -77,3 +77,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   flags lowercase keys. src/tests/suite.ts was regenerated from the new template.
 - 2026-11-22: Inherited backlog (a spaced name or custom test file the base already had) is now a
   checker note, not a failure; LuaComic's title page label is Title Case.
+- 2026-12-30: The source rules cover more of inkdex's guide (capabilities, rate limiter, file roles, classes, settings, descriptions) and no longer reject a space in `name` or `pt-BR`; `check:rules` also tests the guide's rules, and the guides follow the AI policy that lets a tool draft commit messages.

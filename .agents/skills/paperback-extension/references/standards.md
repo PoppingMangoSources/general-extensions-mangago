@@ -24,18 +24,19 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
 
 - A site on a generic theme (Madara, MangaStream/MangaReader, …) belongs in that theme's inkdex
   repository on its shared base. Only unique sites belong here. **[policy]**
-- `name` is the website's name as one word, matching the directory: celarye renamed `Punk Records` to
-  `PunkRecords` "to match naming guidelines" (#186), and all 22 merged names have no space. **[check,
-  note]** The guide now says "exactly the name used on the website" and the template is
-  `Content Template`, so a reviewer may ask for the space; the owner's call is one word until then.
+- `name` is exactly the name used on the website, spaces included (`Ext Website`), and the directory is
+  the same name in PascalCase, with the TLD when two websites share it (`ExtWebsiteCom`). **[guide]
+  [check, note]** This replaces celarye's `Punk Records` to `PunkRecords` (#186). All 22 merged names are
+  one word and so are ours, the owner's call until a reviewer asks; the checker accepts both.
 - The icon is the site's logo, a square PNG at `static/icon.png`, readable on light and dark, with no padding
   around it (celarye, #309). **[guide] [check]**
 - `description`: `Extension that pulls content from <domain>.`, in the site's language (#156
-  asked for French on a French site). It is the one text a reader sees before installing, so
+  asked for French on a French site). **[guide] [check]** It is the one text a reader sees before installing, so
   anything they must set (Chapters Unique by Volume) goes there. **[platform]**
-- `language`: lowercase IETF tag or `multi`; metadata only, so a multi-language source still needs
+- `language`: IETF tag, such as `en` or `pt-BR`, or `multi`; metadata only, so a multi-language source still needs
   a language setting. **[check]**
-- `capabilities` is an array of `_PROVIDING` intents (#230). **[check]**
+- `capabilities` is an array of `_PROVIDING` intents (#230), and each method the app calls through one
+  needs it: `getSettingsForm` without `SETTINGS_FORM_PROVIDING` never runs. **[check]**
 - `contentRating` is the rating that fits the majority of the site's content. **[guide]** MangaDex is
   `EVERYONE`; each title still carries its own rating.
 - `developers` lists the active maintainers (celarye, #309): `[{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }]`.
@@ -59,7 +60,9 @@ src/tests/<Name>.ts   the generated baseline [check]
 ```
 
 - `main.ts` is the class only (#244 "main.ts should be self contained and only have the extension
-  class"); constants move to `models.ts` (#238 "why is this here? move to models.ts", #230, #246).
+  class"); constants move to `models.ts` (#238 "why is this here? move to models.ts", #230, #246). **[check]** A
+  table or pattern beside the only function that uses it drew no comment on #309, so an unexported one
+  is a note.
 - A file other than `pbconfig.ts` and `main.ts` may become a directory of the same name, only when
   it is too large to navigate. No other top-level names: `implementations/`, `services/` and
   `utils/` in merged sources are older. **[guide] [check]**
@@ -79,10 +82,12 @@ src/tests/<Name>.ts   the generated baseline [check]
 - `function` declarations (`parseX`, `getX`), as the guide's examples and the template write them;
   ours used arrow functions. Never mix the two in one file. **[guide] [check, note]**
 - Only make a function when it is reused or the guide lists it. On #309 celarye asked whether the
-  request helpers "can't these just be inline?". **[guide]**
+  request helpers "can't these just be inline?". A helper used once is a note: inline it, or keep it
+  because the caller would be harder to read. **[guide] [check, note]**
 - `main.ts` builds the request, passes the body to a parser and adds what it already knows
   (`mangaId`, `sourceManga`, the page). It has no parsing, response checks or error handling, and a
-  parser takes only the body. A parser may read settings. **[guide] [check]**
+  parser takes only the body, or also a value that changes how the body has to be read. A parser may
+  read settings, through their get function in `forms.ts`. **[guide] [check]**
 - Classes only where the framework needs them: `ExtensionImpl`, `PaperbackInterceptor`, SDK form
   subclasses (niclim). No `Api` class for plain GETs (#185, `e424b7c` deleted `FlameApi` and
   `FlameParser`), no classes of static methods calling free functions (celarye), no base classes
@@ -124,7 +129,7 @@ src/tests/<Name>.ts   the generated baseline [check]
   body. **[guide] [check]** (We used to write one helper per payload kind and compare with 200.)
 - Send object bodies as `JSON.stringify(body)`: the bridge turns `0` into `false`. **[platform]
   [check, note]**
-- Rate limit every source. Use the site's published limit; without one start at strict 1/s, balanced
+- Rate limit every source **[check]**. Use the site's published limit; without one start at strict 1/s, balanced
   3/s or loose 10/s and adjust it to the site **[guide]**; `bufferInterval` is
   seconds; extensionless image URLs are not skipped by `ignoreImages` **[platform]**. No
   hand-rolled pacing (`173bccd`); `setTimeout` does not exist on the device **[check]**.
@@ -236,9 +241,10 @@ src/tests/<Name>.ts   the generated baseline [check]
   as celarye asked on #309, though the guide's example and every merged source are
   `1.0.0-alpha.N`. Here every push bumps it. **[check]**
 - Commit type is the highest semver impact (celarye on #192); `type(Scope): summary`.
-- A person writes everything inkdex reads: commit messages, the pull request, replies. AI may
-  translate or correct a text the person wrote. **[guide]** The `Assisted-by: Tool:model` trailer
-  (#192) is optional since December 2026, and an agent is never a co-author.
+- A person writes the pull request's title and text, issues and replies; AI may translate or correct a
+  text they wrote. Commit messages may be drafted by a tool since 2026-12-30, short, technical, accurate
+  and Conventional, and the person reads each one before opening the PR. **[AI policy]** The `Assisted-by: Tool:model` trailer
+  (#192) is optional since December 2026, and an agent is never a co-author **[check]**.
 - A new source, removal, rename or domain change updates the README list (#185). **[check]**
 - Answer a review with new commits, so the reviewer sees what changed; do not rewrite reviewed ones.
   **[guide]** Never merge `0.9/stable` into the branch (#156, #298): rebase when it conflicts.

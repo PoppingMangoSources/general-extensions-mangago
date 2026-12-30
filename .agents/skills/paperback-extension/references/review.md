@@ -68,8 +68,8 @@ from the code or a live response is unverified: say so.
 - **`check-sources.mjs --submission <Name>` passes**, and CONTRIBUTING.md was reread.
 - **main.ts has no parsing or response checks; parsers take only the body.**
 - **No in-memory cache, no processTitlesForUpdates probe, no src/utils import.**
-- **The icon has no padding, the name is one word, section titles are unique.**
-- **A person wrote the commit message and the PR text.**
+- **The icon has no padding, section titles are unique.**
+- **A person wrote the PR title and text, and read the commit message.**
 
 ## Shipping
 

@@ -13,14 +13,19 @@ our Aidoku fork: sources mature here on `0.9/test`, then go upstream one per pul
 
 ## Building the branch
 
-inkdex wants every commit message, PR text and reply written by a person, and closes pull requests
-or bans contributors over it. So the person words the message and the script takes it as given; an
-agent lists what changed, in plain facts, and may fix the spelling of what they wrote.
+inkdex wants every PR title, description, issue and reply written by a person, and closes pull requests
+or bans contributors over it; reviewing generated text is not enough. An agent lists what changed, in
+plain facts, and may fix the spelling of what they wrote. Commit messages are the one exception since
+2026-12-30: an agent may draft them, short, technical, accurate and Conventional, and the person reads
+and edits every one before opening the PR, the commits already on the branch included. Say in the reply that a
+message is a draft for them to read. GitHub fills a PR's title and description from a single commit: that
+text has to be the person's own. The `AGENTS.md` in inkdex's repositories still forbids drafting commit
+messages; the policy it points to is the newer text.
 
 ```sh
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<their subject>" -b "<their body>"
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<their subject>" --topic <words> --push
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<their subject>" --add --push   # after a review
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<subject>" -b "<body>"
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<subject>" --topic <words> --push
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<subject>" --add --push   # after a review
 ```
 
 `--assisted-by "Tool:model Tool:model"` adds the optional `Assisted-by:` trailer.
@@ -37,12 +42,12 @@ a `Co-Authored-By`, session link or "Generated with" line in the commit or the P
 only with `--push` and never opens a PR.
 
 `check-submission.mjs` fails if any commit (not only the final diff) touches a file outside the
-source, its test and its README line, if a commit is a merge or not a Conventional Commit, or
+source, its test and its README line, if a commit is a merge, names a tool as co-author or is not a Conventional Commit, or
 if the version is wrong.
 
 ## Before opening the PR
 
-- Reread inkdex's CONTRIBUTING.md and its AGENTS.md: both changed a lot in December 2026.
+- Reread inkdex's CONTRIBUTING.md, its AGENTS.md and its AI policy (`inkdex/.github`): all changed in December 2026.
 - Read `review.md` against `git diff upstream/0.9/stable feature/<name>`.
 - If the source is on a generic theme, it goes to that theme's repository instead.
 - Check the README URL the script inserted.
@@ -50,7 +55,7 @@ if the version is wrong.
   in one to three sentences, every box honestly, the AI-assistance box. Say what was exercised
   on a device and what was not. Explain a deliberate departure from a merged pattern (a
   hardcoded genre list because the API has none, as on AllManga #238).
-- The person writes and opens the PR.
+- The person reads the commit message, writes the PR and opens it.
 - **Inkdex Compliance** (`inkdex-compliance.yaml`) runs inkdex's own checks on a pushed submission
   branch before the PR exists: types, lint, format, licences, bundle, our scope and strict source
   rules, and the live tests as a report. `pr-branch.sh --push` starts it when `gh` can.

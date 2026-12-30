@@ -419,7 +419,7 @@ void test("a name that differs from the directory is noted, non-array capabiliti
     makeRepo({
       "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0-alpha.1", ${body} };\n`,
     });
-  assert.ok(rules(config('name: "De mo",')).includes("pbconfig-name"));
+  assert.ok(rules(config('name: "Demos",')).includes("pbconfig-name"));
   assert.ok(!rules(config('name: "De.mo",')).includes("pbconfig-name"));
   assert.ok(
     rules(
@@ -569,3 +569,126 @@ for (const [rule, badFile, bad, goodFile, good] of GUIDELINES) {
     assert.deepEqual(levels(source(goodFile, good), true), []);
   });
 }
+
+const CONFIG = (fields) =>
+  `${HEADER}export default { version: "1.0.0-alpha.1", icon: "icon.png", ${fields} };\n`;
+const configRules = (fields, files = {}) =>
+  rules(makeRepo({ "src/Demo/pbconfig.ts": CONFIG(fields), ...files }));
+
+void test("a website's own spacing and a TLD in the directory are fine, another name is not", () => {
+  assert.ok(!configRules('name: "De mo"').includes("pbconfig-name"));
+  assert.ok(!configRules('name: "Dem"').includes("pbconfig-name"));
+  assert.ok(configRules('name: "Other"').includes("pbconfig-name"));
+});
+
+void test("a language tag may have a region in capitals, but not a name or a flag", () => {
+  for (const tag of ["en", "pt-BR", "zh-Hans", "multi"])
+    assert.ok(!configRules(`language: "${tag}"`).includes("pbconfig-language"), tag);
+  for (const tag of ["English", "EN", "\u{1F1EC}\u{1F1E7}"])
+    assert.ok(configRules(`language: "${tag}"`).includes("pbconfig-language"), tag);
+});
+
+void test("the description is the guide's sentence, except in another language", () => {
+  const good = 'description: "Extension that pulls content from ext-website.com."';
+  assert.ok(!configRules(good).includes("pbconfig-description"));
+  assert.ok(configRules('description: "Reads novels."').includes("pbconfig-description"));
+  assert.ok(
+    !configRules('language: "fr", description: "Lit des mangas."').includes("pbconfig-description"),
+  );
+});
+
+void test("a method the app only calls with its intent needs that intent", () => {
+  const main = {
+    "src/Demo/main.ts": `${HEADER}class DemoExtension {\n  async getSettingsForm() {}\n}\nexport const Demo = new DemoExtension();\n`,
+  };
+  assert.ok(configRules("capabilities: []", main).includes("undeclared-intent"));
+  assert.ok(
+    !configRules("capabilities: [SourceIntents.SETTINGS_FORM_PROVIDING]", main).includes(
+      "undeclared-intent",
+    ),
+  );
+});
+
+const submissionRules = (files) =>
+  checkSource(makeRepo(files), "Demo", { submission: true })
+    .filter(({ level }) => level === "F")
+    .map(({ rule }) => rule);
+const inFile = (name, body) => submissionRules({ [`src/Demo/${name}`]: `${HEADER}${body}` });
+
+void test("any file but main.ts and pbconfig.ts may become a directory with its rules", () => {
+  const split = { "src/Demo/parsers/a.ts": HEADER, "src/Demo/parsers/b.ts": HEADER };
+  assert.ok(!submissionRules(split).includes("layout"));
+  assert.ok(submissionRules({ "src/Demo/services/a.ts": HEADER }).includes("layout"));
+  const dated = { "src/Demo/parsers/chapters.ts": `${HEADER}const day = new Date();\n` };
+  assert.ok(rules(makeRepo(dated)).includes("parse-time-date"));
+  assert.ok(rules(makeRepo(dated)).includes("single-file-dir"));
+});
+
+void test("network.ts has a rate limiter, and a header check when it offers a bypass", () => {
+  const limiter = 'export const limiter = new BasicRateLimiter("main", {});\n';
+  assert.ok(inFile("network.ts", "").includes("rate-limiter"));
+  assert.ok(!inFile("network.ts", limiter).includes("rate-limiter"));
+
+  const bypass = CONFIG("capabilities: [SourceIntents.CLOUDFLARE_BYPASS_PROVIDING]");
+  const withNetwork = (body) =>
+    submissionRules({
+      "src/Demo/pbconfig.ts": bypass,
+      "src/Demo/network.ts": `${HEADER}${limiter}${body}`,
+    });
+  assert.ok(withNetwork("").includes("cloudflare-check"));
+  assert.ok(
+    !withNetwork('if (h["cf-mitigated"] === "challenge") {}\n').includes("cloudflare-check"),
+  );
+});
+
+void test("main.ts holds the class and its instance only", () => {
+  const main = (extra) =>
+    inFile("main.ts", `${extra}export const Demo = new DemoExtension();\n`).includes(
+      "main-only-class",
+    );
+  assert.ok(main("function helper() {}\n"));
+  assert.ok(main("const helper = () => 1;\n"));
+  assert.ok(!main("export class DemoExtension {\n  async initialise() {}\n}\n"));
+});
+
+void test("models.ts holds types and constants, and they live nowhere else", () => {
+  assert.ok(inFile("models.ts", "export function toId() {}\n").includes("models-logic"));
+  assert.ok(
+    inFile("models.ts", "export const toId = (id: string) => id;\n").includes("models-logic"),
+  );
+  const models = 'export type A = { id: string };\nexport const URLS = ["a"].map((a) => a);\n';
+  assert.ok(!inFile("models.ts", models).some((rule) => rule.startsWith("models-")));
+
+  assert.ok(inFile("parsers.ts", "type A = { id: string };\n").includes("models-only"));
+  assert.ok(inFile("parsers.ts", "interface A {}\n").includes("models-only"));
+  assert.ok(inFile("parsers.ts", "export const LIMIT = 5;\n").includes("models-only"));
+  assert.ok(!inFile("parsers.ts", 'import type { A } from "./models";\n').includes("models-only"));
+  assert.ok(!inFile("parsers.ts", "const TABLE = [1];\n").includes("models-only"));
+  assert.ok(rules(withFile("const TABLE = [1];\n")).includes("local-constant"));
+});
+
+void test("a class needs a reason from the framework", () => {
+  assert.ok(inFile("utils.ts", "export class Api {\n  get() {}\n}\n").includes("class-use"));
+  assert.ok(!inFile("forms.ts", "export class AForm extends Form {\n}\n").includes("class-use"));
+});
+
+void test("settings are read through forms.ts, while network.ts may keep a token", () => {
+  const read = 'const a = Application.getState("a");\n';
+  assert.ok(inFile("parsers.ts", read).includes("settings-access"));
+  assert.ok(!inFile("forms.ts", read).includes("settings-access"));
+  assert.ok(!inFile("network.ts", read).includes("settings-access"));
+});
+
+void test("a parser with a second input is a note", () => {
+  const has = (body) => rules(withFile(body)).includes("parser-parameters");
+  assert.ok(has("export function parseList(body: string, page: number) {}\n"));
+  assert.ok(!has("export function parseList(body: string): number {}\n"));
+  assert.ok(!has("function parseTags($: CheerioAPI, selector: string) {}\n"));
+});
+
+void test("a helper used once is a note, a reused one or a parser is not", () => {
+  const has = (body) => rules(withFile(body)).includes("single-use-function");
+  assert.ok(has("function helper() {}\nexport function parseA() { helper(); }\n"));
+  assert.ok(!has("function helper() {}\nexport function parseA() { helper(); helper(); }\n"));
+  assert.ok(!has("export function parseA() {}\nexport function parseB() { parseA(); }\n"));
+});

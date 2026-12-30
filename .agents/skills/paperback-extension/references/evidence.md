@@ -66,7 +66,7 @@ the same commit as the fix, and change the rule if the comment contradicts it.
 ## The December 2026 guide
 
 inkdex rewrote [CONTRIBUTING.md](https://github.com/inkdex/extensions/blob/master/.github/CONTRIBUTING.md)
-and its [AI policy](https://github.com/inkdex/general-extensions/blob/0.9/stable/AGENTS.md) in December and synced
+and its [AI policy](https://github.com/inkdex/.github/blob/master/AI_TOOL_POLICY.md) in December and synced
 `template-extensions` into general-extensions on 2026-12-25 (`bef1cd1`): AGPL with REUSE headers, a licence check,
 `noUncheckedIndexedAccess`, inline type imports, and tests that run only for a bumped extension, with
 FlareSolverr answering Cloudflare. The guide contradicted these rules of ours, now corrected in
@@ -75,8 +75,16 @@ FlareSolverr answering Cloudflare. The guide contradicted these rules of ours, n
 `implementations/`, the update probe, the GPL header, the required `Assisted-by` trailer, drafted PR text and
 folding review fixes into one commit.
 
-`check-sources.mjs --submission` was calibrated on 2026-12-30: no failures on `template-extensions` or on
-Batcave (#309), while 21 of the 22 merged sources break at least one of its rules.
+On 2026-12-30 the AI policy changed again (`inkdex/.github` #4, `3edc6c1`): tools may draft commit
+messages, which the contributor reads and edits before opening a pull request; pull request titles
+joined the list of texts a person writes; and it covers only work meant for inkdex, all of its existing
+commits included.
+
+`check-sources.mjs --submission` was calibrated on 2026-12-30. Batcave (#309) has no failures, and
+`template-extensions` only the description, which has no website to name. 21 of the 22 merged sources
+break at least one of its rules. Two of our own checks contradicted the guide and were corrected: a space in
+`name`, and a capital in `language` (`pt-BR`). `check-rule-tests.mjs` had skipped the 16 rules written
+with `note(`, so "every rule has a test" was not shown for them until then; it is now.
 
 ## Chat guidance (Discord, 2026-10-31 to 11-02)
 
