@@ -108,3 +108,18 @@ Stable now carries the working branch's session setup, commit-msg/pre-push hooks
 commit checks, shared validation and publication workflows. Future upstream syncs preserve
 `.github` as well as guides, skills, hooks and scripts, and restore our npm commands even when
 upstream defines commands with the same names. Regression coverage exercises that merge path.
+
+## Workflows and the default branch, 2026-12-30
+
+GitHub runs scheduled and `workflow_run` jobs from the default branch only, and that is `0.9/test`
+since 2026-12-30. Its Run Tests job covers every source here, so it now:
+
+- runs once a day instead of every hour, and only reports on schedule (`--ignoreErrors`, as inkdex's does);
+- solves Cloudflare challenges with FlareSolverr, like the other three workflows that call a site.
+
+`scripts/pr-branch.sh --push` starts Inkdex Compliance from `0.9/test`. Registry Management runs only in
+inkdex's organization: it needs their app's key, and here it had failed after every deploy.
+
+Aidoku's newer rules (its `check-sources.py` up to 2026-12-30) were read for this repository too. They
+are about Rust, its host or its reviewer, and no inkdex review asks for their like, so none were copied. Its
+`capabilities.md` check was: `scripts/tests/platform.test.mjs` holds `platform.md` to the SDK.

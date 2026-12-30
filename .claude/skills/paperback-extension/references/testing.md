@@ -57,6 +57,9 @@ npm run test:check -- <Name>
   interceptors, and writes `bundles/preview/<Name>/sheet.png`. Open the sheet and send it to the
   person. It exits 2 with `BLOCKED` on a Cloudflare challenge, which is unverified. The Source
   Preview workflow runs the same from GitHub's network and keeps the sheet for a week.
+- **Cloudflare in CI**: Run Tests, Source Checks, Inkdex Compliance and Source Preview start
+  FlareSolverr and pass `--flaresolverr`, as inkdex's own test workflow does. A site that refuses the
+  solved cookies is still `BLOCKED`, not passed. A source needs `cloudflareBypassCompleted` for it.
 - The sandbox reaches some sites (XCOMIC passed six tests on 2026-11-02). A network or Cloudflare
   failure is unverified, not a pass and not a source bug: name it.
 - Novel chapters: dump the `html` and run `xmllint --noout` on it; it is the same parser as the

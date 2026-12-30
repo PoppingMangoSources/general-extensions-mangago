@@ -3,7 +3,7 @@
 // title, its chapters and the first and last pages, with each image fetched through the source's
 // own interceptors. Writes bundles/preview/<Name>/index.html, and sheet.png when Chrome is found.
 //
-//   node scripts/preview-source.mjs <Name> [--title <mangaId>]
+//   node scripts/preview-source.mjs <Name> [--title <mangaId>] [--flaresolverr <uri>]
 //
 // A failed step or image exits 1. A Cloudflare challenge is BLOCKED (exit 2), never a pass.
 
@@ -36,19 +36,49 @@ export function imageType(bytes) {
   return undefined;
 }
 
+const isChallenge = (error) =>
+  // The source's own copy of the class comes from another realm, so compare by name.
+  error?.type === "cloudflareError" || /cloudflare/i.test(String(error));
+
+/** Solves a challenge through FlareSolverr and hands the source its cookies, as the toolchain does. */
+async function solveChallenge(uri, source, application, request) {
+  const response = await fetch(uri, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cmd: "request.get", url: request.url }),
+  });
+  const { status, message, solution } = await response.json();
+  if (status !== "ok") throw new Error(`Cloudflare bypass failed: ${message}`);
+  application.getDefaultUserAgent = async () => solution.userAgent;
+  const cookies = solution.cookies.map(({ name, value, domain, path: cookiePath }) => ({
+    name,
+    value,
+    domain,
+    path: cookiePath,
+  }));
+  await source.cloudflareBypassCompleted(request, cookies, {});
+}
+
 /** Drives the extension as the app does and returns the sheet's rows and its problems. */
-export async function preview(source, application, { directory, titleId }) {
+export async function preview(source, application, { directory, titleId, flaresolverr }) {
   const rows = [];
   const problems = [];
   let blocked = false;
   let images = 0;
+  let solving;
 
   const attempt = async (name, action) => {
     try {
-      return await action();
+      try {
+        return await action();
+      } catch (error) {
+        const request = isChallenge(error) && error.resolutionRequest;
+        if (!flaresolverr || !request || !source.cloudflareBypassCompleted) throw error;
+        await (solving ??= solveChallenge(flaresolverr, source, application, request));
+        return await action();
+      }
     } catch (error) {
-      // The source's own copy of the class comes from another realm, so compare by name.
-      blocked ||= error?.type === "cloudflareError" || /cloudflare/i.test(String(error));
+      blocked ||= isChallenge(error);
       problems.push(`${name}: ${error?.message ?? error}`);
       return undefined;
     }
@@ -180,11 +210,17 @@ export const runTests = (logger) => logger.drive(${name}, Application);\n`,
 }
 
 async function main(argv) {
-  const at = argv.indexOf("--title");
-  const titleId = at === -1 ? undefined : argv.splice(at, 2)[1];
+  const option = (flag) => {
+    const at = argv.indexOf(flag);
+    return at === -1 ? undefined : argv.splice(at, 2)[1];
+  };
+  const titleId = option("--title");
+  const flaresolverr = option("--flaresolverr");
   const [name] = argv;
   if (!name || !fs.existsSync(path.join(ROOT, "src", name, "main.ts"))) {
-    console.error("Usage: node scripts/preview-source.mjs <Name> [--title <mangaId>]");
+    console.error(
+      "Usage: node scripts/preview-source.mjs <Name> [--title <mangaId>] [--flaresolverr <uri>]",
+    );
     return 2;
   }
   const directory = path.join(ROOT, "bundles", "preview", name);
@@ -192,7 +228,7 @@ async function main(argv) {
   fs.mkdirSync(directory, { recursive: true });
   let result;
   await runSource(name, path.join(ROOT, "src"), directory, async (source, application) => {
-    result = await preview(source, application, { directory, titleId });
+    result = await preview(source, application, { directory, titleId, flaresolverr });
   });
 
   const { rows, problems, blocked, images } = result;
