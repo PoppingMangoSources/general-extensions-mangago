@@ -2,39 +2,50 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Form, Section, SelectRow, ToggleRow } from "@paperback/types";
+import {
+  closureSelector,
+  Form,
+  Section,
+  SelectRow,
+  ToggleRow,
+  type FormSectionElement,
+} from "@paperback/types";
 
-import { IMAGE_QUALITY_DEFAULT, IMAGE_QUALITY_KEY, SHOW_ADULT_KEY } from "../models";
+import { IMAGE_QUALITIES } from "../models";
 
 export function getImageQuality(): string {
-  return (Application.getState(IMAGE_QUALITY_KEY) as string | undefined) ?? IMAGE_QUALITY_DEFAULT;
+  return (Application.getState("allmanga-image-quality") as string | undefined) ?? "original";
+}
+
+export function setImageQuality(value: string): void {
+  Application.setState(value, "allmanga-image-quality");
 }
 
 export function getShowAdult(): boolean {
-  return (Application.getState(SHOW_ADULT_KEY) as boolean | undefined) ?? false;
+  return (Application.getState("allmanga-show-adult") as boolean | undefined) ?? false;
 }
 
-export class AllMangaSettingsForm extends Form {
-  override getSections() {
+export function setShowAdult(value: boolean): void {
+  Application.setState(value, "allmanga-show-adult");
+}
+
+export class SettingsForm extends Form {
+  override getSections(): FormSectionElement<unknown>[] {
     return [
       Section(
         { id: "images", footer: "Wp quality servers can be slower and may occasionally fail." },
         [
           SelectRow("imageQuality", {
             title: "Image Quality",
+            layout: "list",
             value: [getImageQuality()],
+            items: IMAGE_QUALITIES,
             minItemCount: 1,
             maxItemCount: 1,
-            layout: "list",
-            items: [
-              { id: "original", title: "Original" },
-              { id: "800", title: "Wp-800" },
-              { id: "480", title: "Wp-480" },
-            ],
-            onValueChange: Application.Selector(
-              this as AllMangaSettingsForm,
-              "handleImageQualityChange",
-            ),
+            onValueChange: closureSelector(this, "imageQuality", async (value) => {
+              setImageQuality(value[0] ?? "original");
+              this.reloadForm();
+            }),
           }),
         ],
       ),
@@ -47,21 +58,13 @@ export class AllMangaSettingsForm extends Form {
           ToggleRow("showAdult", {
             title: "Show Adult Content",
             value: getShowAdult(),
-            onValueChange: Application.Selector(
-              this as AllMangaSettingsForm,
-              "handleShowAdultChange",
-            ),
+            onValueChange: closureSelector(this, "showAdult", async (value) => {
+              setShowAdult(value);
+              this.reloadForm();
+            }),
           }),
         ],
       ),
     ];
-  }
-
-  async handleImageQualityChange(value: string[]): Promise<void> {
-    Application.setState(value[0] ?? IMAGE_QUALITY_DEFAULT, IMAGE_QUALITY_KEY);
-  }
-
-  async handleShowAdultChange(value: boolean): Promise<void> {
-    Application.setState(value, SHOW_ADULT_KEY);
   }
 }

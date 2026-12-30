@@ -3,10 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  BasicRateLimiter,
-  CloudflareError,
-  ContentRating,
-  CookieStorageInterceptor,
   DiscoverSectionType,
   type AdvancedSearchForm,
   type Chapter,
@@ -24,68 +20,43 @@ import {
   type SourceManga,
 } from "@paperback/types";
 
-import { AllMangaAdvancedSearchForm } from "./forms/search";
-import { AllMangaSettingsForm, getImageQuality, getShowAdult } from "./forms/settings";
+import { SearchForm } from "./forms/search";
+import { getShowAdult, SettingsForm } from "./forms/settings";
 import {
+  API_URL,
   CHAPTERS_QUERY,
   DETAILS_QUERY,
-  genreId,
-  GENRE_NAME_BY_ID,
-  GENRE_OPTIONS,
+  DOMAIN,
+  GENRES,
   LATEST_QUERY,
-  LIMIT,
-  MIRROR_HOSTS,
+  PAGE_SIZE,
   PAGES_QUERY,
   POPULAR_QUERY,
   RANDOM_QUERY,
   SEARCH_QUERY,
-  SECTION_GENRES,
-  SECTION_LATEST,
-  SECTION_POPULAR,
-  SECTION_POPULAR_MONTH,
-  SECTION_POPULAR_WEEK,
-  SECTION_RECOMMENDED,
   SORTING_OPTIONS,
-  type ChapterPageEdge,
-  type ChaptersData,
-  type DetailsData,
-  type MangaCard,
   type PageMetadata,
-  type PagesData,
-  type PopularData,
-  type RandomData,
-  type SearchData,
   type SearchMetadata,
 } from "./models";
-import makeRequest, { AllMangaInterceptor } from "./network";
+import { cookieStorageInterceptor, mainInterceptor, mainRateLimiter, makeRequest } from "./network";
 import {
-  dateFromParts,
-  formatCount,
+  filterGenres,
   parseChapters,
   parseMangaDetails,
-  parsePageUrls,
-  parseThumbnailUrl,
+  parseMangaList,
+  parsePages,
+  parsePopular,
+  parseRecommended,
+  toGenreId,
 } from "./parsers";
-import type AllMangaConfig from "./pbconfig";
-import { pageListViaWebView } from "./utils/webView";
+import type pbconfig from "./pbconfig";
+import { loadChapterInWebView } from "./utils";
 
-export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
-  globalRateLimiter = new BasicRateLimiter("rateLimiter", {
-    numberOfRequests: 3,
-    bufferInterval: 1,
-    ignoreImages: true,
-  });
-  cookieStorageInterceptor = new CookieStorageInterceptor({ storage: "stateManager" });
-  allMangaInterceptor = new AllMangaInterceptor("main");
-
+export class AllMangaExtension implements ExtensionImpl<typeof pbconfig> {
   async initialise(): Promise<void> {
-    this.globalRateLimiter.registerInterceptor();
-    this.cookieStorageInterceptor.registerInterceptor();
-    this.allMangaInterceptor.registerInterceptor();
-  }
-
-  async getSettingsForm(): Promise<Form> {
-    return new AllMangaSettingsForm();
+    mainRateLimiter.registerInterceptor();
+    cookieStorageInterceptor.registerInterceptor();
+    mainInterceptor.registerInterceptor();
   }
 
   async cloudflareBypassCompleted(
@@ -94,184 +65,159 @@ export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
     _localStorage: Record<string, string>,
   ): Promise<void> {
     for (const cookie of cookies) {
-      if (
-        cookie.name.startsWith("cf") ||
-        cookie.name.startsWith("_cf") ||
-        cookie.name.startsWith("__cf")
-      ) {
-        this.cookieStorageInterceptor.setCookie(cookie);
-      }
+      if (/^_{0,2}cf/.test(cookie.name)) cookieStorageInterceptor.setCookie(cookie);
     }
+  }
+
+  async getSettingsForm(): Promise<Form> {
+    return new SettingsForm();
   }
 
   async getDiscoverSections(): Promise<DiscoverSection[]> {
     return [
-      { id: SECTION_POPULAR, title: "Popular", type: DiscoverSectionType.featured },
+      { id: "popular", title: "Popular", type: DiscoverSectionType.featured },
       {
-        id: SECTION_POPULAR_WEEK,
+        id: "popular_week",
         title: "Popular This Week",
         type: DiscoverSectionType.prominentCarousel,
       },
       {
-        id: SECTION_POPULAR_MONTH,
+        id: "popular_month",
         title: "Popular This Month",
         type: DiscoverSectionType.simpleCarousel,
       },
-      { id: SECTION_LATEST, title: "Latest Updates", type: DiscoverSectionType.chapterUpdates },
-      { id: SECTION_RECOMMENDED, title: "Recommended", type: DiscoverSectionType.simpleCarousel },
-      { id: SECTION_GENRES, title: "Genres", type: DiscoverSectionType.genres },
+      { id: "latest", title: "Latest Updates", type: DiscoverSectionType.chapterUpdates },
+      { id: "recommended", title: "Recommended", type: DiscoverSectionType.simpleCarousel },
+      { id: "genres", title: "Genres", type: DiscoverSectionType.genres },
     ];
-  }
-
-  private async popularSection(
-    page: number,
-    dateRange: number,
-    toItem: (card: MangaCard, views: string | null | undefined) => DiscoverSectionItem,
-  ): Promise<PagedResults<DiscoverSectionItem>> {
-    const data = await makeRequest<PopularData>(POPULAR_QUERY, {
-      type: "manga",
-      size: LIMIT,
-      dateRange,
-      page,
-      allowAdult: getShowAdult(),
-      allowUnknown: false,
-    });
-    const recommendations = data.queryPopular.recommendations;
-    const items = recommendations
-      .filter((rec) => rec.anyCard != null)
-      .map((rec) => toItem(rec.anyCard!, rec.pageStatus?.views));
-    const hasNext = recommendations.length === LIMIT;
-    return { items, metadata: hasNext ? { page: page + 1 } : undefined };
   }
 
   async getDiscoverSectionItems(
     section: DiscoverSection,
     metadata: PageMetadata | undefined,
   ): Promise<PagedResults<DiscoverSectionItem>> {
-    const contentRating = getShowAdult() ? ContentRating.ADULT : ContentRating.MATURE;
-
-    if (section.id === SECTION_GENRES) {
-      const items: DiscoverSectionItem[] = GENRE_OPTIONS.map((genre) => ({
-        type: "genresCarouselItem",
-        name: genre,
-        searchQuery: {
-          title: "",
-          metadata: { genres: { [genreId(genre)]: "included" } } satisfies SearchMetadata,
-        },
-        metadata: undefined,
-      }));
-      return { items, metadata: undefined };
-    }
-
-    if (section.id === SECTION_RECOMMENDED) {
-      const data = await makeRequest<RandomData>(RANDOM_QUERY, {
-        format: "manga",
-        allowAdult: getShowAdult(),
-      });
-      const items: DiscoverSectionItem[] = (data.queryRandomRecommendation ?? []).map((card) => ({
-        type: "simpleCarouselItem",
-        mangaId: card._id,
-        title: Application.decodeHTMLEntities(card.englishName || card.name),
-        imageUrl: parseThumbnailUrl(card.thumbnail),
-        contentRating,
-      }));
-      return { items, metadata: undefined };
-    }
-
     const page = metadata?.page ?? 1;
 
-    if (section.id === SECTION_POPULAR) {
-      return this.popularSection(page, 0, (card, views) => {
-        const rating =
-          card.score != null
-            ? { symbol: "star.fill" as const, text: card.score.toFixed(1) }
-            : undefined;
-        const viewInfo = views
-          ? { symbol: "flame.fill" as const, text: formatCount(views) }
-          : undefined;
-        const chapters = card.availableChapters?.sub;
+    switch (section.id) {
+      case "genres":
         return {
-          type: "featuredCarouselItem",
-          mangaId: card._id,
-          title: Application.decodeHTMLEntities(card.englishName || card.name),
-          imageUrl: parseThumbnailUrl(card.thumbnail),
-          supertitle: chapters != null ? `${chapters} Chapters` : undefined,
-          infoItems:
-            rating && viewInfo
-              ? [rating, viewInfo]
-              : rating
-                ? [rating]
-                : viewInfo
-                  ? [viewInfo]
-                  : undefined,
-          contentRating,
+          items: GENRES.map((genre) => ({
+            type: "genresCarouselItem",
+            name: genre,
+            searchQuery: { title: "", metadata: { genres: { [toGenreId(genre)]: "included" } } },
+          })),
         };
-      });
-    }
-
-    if (section.id === SECTION_POPULAR_WEEK) {
-      return this.popularSection(page, 7, (card) => ({
-        type: "prominentCarouselItem",
-        mangaId: card._id,
-        title: Application.decodeHTMLEntities(card.englishName || card.name),
-        imageUrl: parseThumbnailUrl(card.thumbnail),
-        subtitle: card.score != null ? `★ ${card.score.toFixed(1)}` : undefined,
-        contentRating,
-      }));
-    }
-
-    if (section.id === SECTION_POPULAR_MONTH) {
-      return this.popularSection(page, 30, (card) => ({
-        type: "simpleCarouselItem",
-        mangaId: card._id,
-        title: Application.decodeHTMLEntities(card.englishName || card.name),
-        imageUrl: parseThumbnailUrl(card.thumbnail),
-        subtitle: card.score != null ? `★ ${card.score.toFixed(1)}` : undefined,
-        contentRating,
-      }));
-    }
-
-    const data = await makeRequest<SearchData>(LATEST_QUERY, {
-      search: {
-        query: null,
-        sortBy: null,
-        genres: null,
-        excludeGenres: null,
-        isManga: true,
-        allowAdult: getShowAdult(),
-        allowUnknown: false,
-      },
-      size: LIMIT,
-      page,
-      translationType: "sub",
-      countryOrigin: "ALL",
-    });
-    const items: DiscoverSectionItem[] = data.mangas.edges
-      .map((card): DiscoverSectionItem | undefined => {
-        const latestChapter = card.availableChaptersDetail?.sub?.[0];
-        if (!latestChapter) return undefined;
+      case "recommended": {
+        const body = await makeRequest({
+          url: API_URL,
+          method: "POST",
+          body: JSON.stringify({
+            query: RANDOM_QUERY,
+            variables: { format: "manga", allowAdult: getShowAdult() },
+          }),
+        });
         return {
-          type: "chapterUpdatesCarouselItem",
-          mangaId: card._id,
-          chapterId: latestChapter,
-          title: Application.decodeHTMLEntities(card.englishName || card.name),
-          imageUrl: parseThumbnailUrl(card.thumbnail),
-          subtitle: `Chapter ${latestChapter}`,
-          publishDate: dateFromParts(card.lastChapterDate?.sub),
-          contentRating,
+          items: parseRecommended(body).map((manga) => ({
+            type: "simpleCarouselItem",
+            mangaId: manga.mangaId,
+            title: manga.title,
+            imageUrl: manga.imageUrl,
+            contentRating: manga.contentRating,
+          })),
         };
-      })
-      .filter((item): item is DiscoverSectionItem => item != null);
-    const hasNext = data.mangas.edges.length === LIMIT;
-    return { items, metadata: hasNext ? { page: page + 1 } : undefined };
-  }
-
-  async getSortingOptions(_query: SearchQuery<SearchMetadata>): Promise<SortingOption[]> {
-    return SORTING_OPTIONS;
+      }
+      case "latest": {
+        const body = await makeRequest({
+          url: API_URL,
+          method: "POST",
+          body: JSON.stringify({
+            query: LATEST_QUERY,
+            variables: {
+              search: { isManga: true, allowAdult: getShowAdult(), allowUnknown: false },
+              size: PAGE_SIZE,
+              page,
+              translationType: "sub",
+              countryOrigin: "ALL",
+            },
+          }),
+        });
+        const mangas = parseMangaList(body);
+        return {
+          items: mangas.flatMap((manga) =>
+            manga.latestChapter
+              ? {
+                  type: "chapterUpdatesCarouselItem",
+                  mangaId: manga.mangaId,
+                  chapterId: manga.latestChapter,
+                  title: manga.title,
+                  subtitle: `Chapter ${manga.latestChapter}`,
+                  imageUrl: manga.imageUrl,
+                  publishDate: manga.publishDate,
+                  contentRating: manga.contentRating,
+                }
+              : [],
+          ),
+          metadata: mangas.length === PAGE_SIZE ? { page: page + 1 } : undefined,
+        };
+      }
+      default: {
+        const body = await makeRequest({
+          url: API_URL,
+          method: "POST",
+          body: JSON.stringify({
+            query: POPULAR_QUERY,
+            variables: {
+              type: "manga",
+              size: PAGE_SIZE,
+              // The number of days, where 0 is all time
+              dateRange:
+                section.id === "popular_week" ? 7 : section.id === "popular_month" ? 30 : 0,
+              page,
+              allowAdult: getShowAdult(),
+              allowUnknown: false,
+            },
+          }),
+        });
+        const { mangas, count } = parsePopular(body);
+        return {
+          items: mangas.map((manga): DiscoverSectionItem => {
+            if (section.id !== "popular") {
+              return {
+                type:
+                  section.id === "popular_week" ? "prominentCarouselItem" : "simpleCarouselItem",
+                mangaId: manga.mangaId,
+                title: manga.title,
+                subtitle: manga.score && `★ ${manga.score}`,
+                imageUrl: manga.imageUrl,
+                contentRating: manga.contentRating,
+              };
+            }
+            const score = manga.score && ({ symbol: "star.fill", text: manga.score } as const);
+            const views = manga.views && ({ symbol: "flame.fill", text: manga.views } as const);
+            return {
+              type: "featuredCarouselItem",
+              mangaId: manga.mangaId,
+              title: manga.title,
+              imageUrl: manga.imageUrl,
+              supertitle:
+                manga.chapterCount === undefined ? undefined : `${manga.chapterCount} Chapters`,
+              infoItems:
+                score && views ? [score, views] : score ? [score] : views ? [views] : undefined,
+              contentRating: manga.contentRating,
+            };
+          }),
+          metadata: count === PAGE_SIZE ? { page: page + 1 } : undefined,
+        };
+      }
+    }
   }
 
   async getAdvancedSearchForm(query: SearchQuery<SearchMetadata>): Promise<AdvancedSearchForm> {
-    return new AllMangaAdvancedSearchForm(query);
+    return new SearchForm(query.metadata);
+  }
+
+  async getSortingOptions(): Promise<SortingOption[]> {
+    return SORTING_OPTIONS;
   }
 
   async getSearchResults(
@@ -279,143 +225,111 @@ export class AllMangaExtension implements ExtensionImpl<typeof AllMangaConfig> {
     metadata: PageMetadata | undefined,
     sortingOption?: SortingOption,
   ): Promise<PagedResults<SearchResultItem>> {
-    const title = (query.title ?? "").trim();
+    const title = query.title.trim();
 
-    const pasted = await this.resolveDirectQuery(title);
-    if (pasted) return pasted;
-
-    const page = metadata?.page ?? 1;
-    const data = await this.runSearch(title, query.metadata, sortingOption?.id, page);
-
-    const contentRating = getShowAdult() ? ContentRating.ADULT : ContentRating.MATURE;
-    const items = data.mangas.edges.map((card) => ({
-      mangaId: card._id,
-      title: Application.decodeHTMLEntities(card.englishName || card.name),
-      imageUrl: parseThumbnailUrl(card.thumbnail),
-      contentRating,
-    }));
-    const hasNext = data.mangas.edges.length === LIMIT;
-
-    return { items, metadata: hasNext ? { page: page + 1 } : undefined };
-  }
-
-  private async resolveDirectQuery(
-    query: string,
-  ): Promise<PagedResults<SearchResultItem> | undefined> {
-    let id: string | undefined;
-    const mirrorHostsPattern = MIRROR_HOSTS.map((host) => host.replace(/\./g, "\\.")).join("|");
-    const urlMatch = query.match(
-      new RegExp(`^https?:\\/\\/[^/]*(?:${mirrorHostsPattern})\\/manga\\/([^/?#]+)`, "i"),
-    );
-    if (urlMatch) {
-      id = decodeURIComponent(urlMatch[1]!);
-    } else if (query.toLowerCase().startsWith("id:")) {
-      id = query.slice(3).trim();
-    }
-    if (!id) return undefined;
-
-    try {
-      const manga = await this.getMangaDetails(id);
+    // A pasted link, or an ID such as "id:ex9vXC6gWYY9bGkSo", opens that manga
+    const mangaId =
+      /(?:mkissa|allmanga)\.to\/manga\/([^/?#]+)/i.exec(title)?.[1] ??
+      /^id:\s*([a-z\d]{17}|[a-f\d]{24})$/i.exec(title)?.[1];
+    if (mangaId) {
+      const { mangaInfo } = await this.getMangaDetails(mangaId);
       return {
         items: [
           {
-            mangaId: manga.mangaId,
-            title: manga.mangaInfo.primaryTitle,
-            imageUrl: manga.mangaInfo.thumbnailUrl,
-            contentRating: manga.mangaInfo.contentRating,
+            mangaId,
+            title: mangaInfo.primaryTitle,
+            imageUrl: mangaInfo.thumbnailUrl,
+            contentRating: mangaInfo.contentRating,
           },
         ],
-        metadata: undefined,
       };
-    } catch (error) {
-      if (error instanceof CloudflareError) throw error;
-      return undefined;
     }
-  }
 
-  private async runSearch(
-    title: string,
-    meta: SearchMetadata | undefined,
-    sortId: string | undefined,
-    page: number,
-  ): Promise<SearchData> {
-    const ids = (state: "included" | "excluded") =>
-      Object.entries(meta?.genres ?? {})
-        .filter(([, s]) => s === state)
-        .map(([id]) => id);
-    // Fixed option ids map to genres; detail-only ids map to tags
-    const toNames = (id: string) => GENRE_NAME_BY_ID[id] ?? decodeURIComponent(id);
-    const isGenre = (id: string) => id in GENRE_NAME_BY_ID;
-    const includedIds = ids("included");
-    const excludedIds = ids("excluded");
-    const includedGenres = includedIds.filter(isGenre).map(toNames);
-    const excludedGenres = excludedIds.filter(isGenre).map(toNames);
-    const includedTags = includedIds.filter((id) => !isGenre(id)).map(toNames);
-    const excludedTags = excludedIds.filter((id) => !isGenre(id)).map(toNames);
-
-    return makeRequest<SearchData>(SEARCH_QUERY, {
-      search: {
-        query: title.length > 0 ? title : null,
-        sortBy: sortId ? sortId : null,
-        genres: includedGenres.length > 0 ? includedGenres : null,
-        excludeGenres: excludedGenres.length > 0 ? excludedGenres : null,
-        tags: includedTags.length > 0 ? includedTags : null,
-        excludeTags: excludedTags.length > 0 ? excludedTags : null,
-        isManga: true,
-        allowAdult: getShowAdult(),
-        allowUnknown: false,
-      },
-      size: LIMIT,
-      page,
-      translationType: "sub",
-      countryOrigin: meta?.country?.[0] ?? "ALL",
+    const page = metadata?.page ?? 1;
+    const included = filterGenres(query.metadata?.genres ?? {}, "included");
+    const excluded = filterGenres(query.metadata?.genres ?? {}, "excluded");
+    const body = await makeRequest({
+      url: API_URL,
+      method: "POST",
+      body: JSON.stringify({
+        query: SEARCH_QUERY,
+        variables: {
+          search: {
+            query: title || null,
+            sortBy: sortingOption?.id || null,
+            genres: included.genres,
+            excludeGenres: excluded.genres,
+            tags: included.tags,
+            excludeTags: excluded.tags,
+            isManga: true,
+            allowAdult: getShowAdult(),
+            allowUnknown: false,
+          },
+          size: PAGE_SIZE,
+          page,
+          translationType: "sub",
+          countryOrigin: query.metadata?.country?.[0] ?? "ALL",
+        },
+      }),
     });
+    const mangas = parseMangaList(body);
+    return {
+      items: mangas.map((manga) => ({
+        mangaId: manga.mangaId,
+        title: manga.title,
+        imageUrl: manga.imageUrl,
+        contentRating: manga.contentRating,
+      })),
+      metadata: mangas.length === PAGE_SIZE ? { page: page + 1 } : undefined,
+    };
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
-    const data = await makeRequest<DetailsData>(DETAILS_QUERY, { id: mangaId });
-    return parseMangaDetails(mangaId, data.manga);
+    const body = await makeRequest({
+      url: API_URL,
+      method: "POST",
+      body: JSON.stringify({ query: DETAILS_QUERY, variables: { id: mangaId } }),
+    });
+    return {
+      mangaId,
+      mangaInfo: { ...parseMangaDetails(body), shareUrl: `${DOMAIN}/manga/${mangaId}` },
+    };
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
-    const mangaId = sourceManga.mangaId;
-    const data = await makeRequest<ChaptersData>(CHAPTERS_QUERY, {
-      id: mangaId,
-      showId: `manga@${mangaId}`,
+    const { mangaId } = sourceManga;
+    const body = await makeRequest({
+      url: API_URL,
+      method: "POST",
+      body: JSON.stringify({
+        query: CHAPTERS_QUERY,
+        variables: { id: mangaId, showId: `manga@${mangaId}` },
+      }),
     });
-    return parseChapters(sourceManga, data);
+    return parseChapters(body).map((chapter) => ({ ...chapter, sourceManga }));
   }
 
   async getChapterDetails(chapter: Chapter): Promise<ChapterDetails> {
-    const mangaId = chapter.sourceManga.mangaId;
-    let edges: ChapterPageEdge[];
-    try {
-      const data = await makeRequest<PagesData>(PAGES_QUERY, {
-        mangaId,
-        translationType: "sub",
-        chapterString: chapter.chapterId,
-        limit: 10,
-      });
-      edges = data.chaptersForRead?.edges ?? [];
-    } catch (error) {
-      // Reading quickly draws a human check that only the site's own page can answer.
-      if (!(error instanceof Error && error.message.includes("NEED_CAPTCHA"))) throw error;
-      edges = await pageListViaWebView(mangaId, chapter.chapterId, this.cookieStorageInterceptor);
-      if (edges.length === 0) {
-        throw new Error("AllManga is asking for a human check. Try again in a few minutes.");
-      }
-    }
-    const pages = parsePageUrls(edges, getImageQuality());
-
-    if (pages.length === 0) {
-      throw new Error(`No pages found for chapter ${chapter.chapterId}.`);
+    const { chapterId, sourceManga } = chapter;
+    let body = await makeRequest({
+      url: API_URL,
+      method: "POST",
+      body: JSON.stringify({
+        query: PAGES_QUERY,
+        variables: {
+          mangaId: sourceManga.mangaId,
+          translationType: "sub",
+          chapterString: chapterId,
+          limit: 10,
+        },
+      }),
+    });
+    // Reading quickly brings up a human check that only the website itself can pass
+    if (body.includes("NEED_CAPTCHA")) {
+      body = await loadChapterInWebView(sourceManga.mangaId, chapterId);
     }
 
-    return {
-      id: chapter.chapterId,
-      mangaId,
-      pages,
-    };
+    return { id: chapterId, mangaId: sourceManga.mangaId, pages: parsePages(body) };
   }
 }
 

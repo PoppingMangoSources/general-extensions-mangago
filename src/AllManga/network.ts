@@ -3,90 +3,81 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  BasicRateLimiter,
   CloudflareError,
+  CookieStorageInterceptor,
   PaperbackInterceptor,
   type Request,
   type Response,
 } from "@paperback/types";
 
-import { API_URL, DOMAIN, type GraphQLResponse } from "./models";
+import { API_URL, DOMAIN } from "./models";
 
-export class AllMangaInterceptor extends PaperbackInterceptor {
+export const mainRateLimiter = new BasicRateLimiter("main", {
+  numberOfRequests: 3,
+  bufferInterval: 1,
+  ignoreImages: true,
+});
+
+export const cookieStorageInterceptor = new CookieStorageInterceptor({ storage: "stateManager" });
+
+class MainInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
     const isApi = request.url.startsWith(API_URL);
-    const isDocument = !isApi && request.url.startsWith(DOMAIN);
-    const accept = isApi
-      ? "application/json, text/plain, */*"
-      : isDocument
-        ? "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
-        : "image/avif,image/webp,image/apng,image/png,image/svg+xml,*/*;q=0.8";
+    const isPage = request.url.startsWith(DOMAIN);
 
     return {
       ...request,
       headers: {
         ...request.headers,
+        ...(isApi && { "content-type": "application/json" }),
         referer: `${DOMAIN}/`,
         origin: DOMAIN,
         "user-agent": await Application.getDefaultUserAgent(),
-        accept,
+        accept: isApi
+          ? "application/json, */*;q=0.8"
+          : isPage
+            ? "text/html,application/xhtml+xml,*/*;q=0.8"
+            : "image/avif,image/webp,image/*,*/*;q=0.8",
       },
     };
   }
 
   override async interceptResponse(
-    request: Request,
-    response: Response,
+    _request: Request,
+    _response: Response,
     data: ArrayBuffer,
   ): Promise<ArrayBuffer> {
-    if (response.headers?.["cf-mitigated"] === "challenge") {
-      throw new CloudflareError({
-        url: request.url,
-        method: request.method ?? "GET",
-        headers: { "user-agent": await Application.getDefaultUserAgent() },
-      });
-    }
     return data;
   }
 }
 
-const MAX_ATTEMPTS = 6;
+export const mainInterceptor = new MainInterceptor("main");
 
-export default async function makeRequest<ResponseType>(
-  query: string,
-  variables: Record<string, unknown>,
-): Promise<ResponseType> {
-  const request: Request = {
-    url: API_URL,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({ query, variables }),
-  };
-
+export async function makeRequest(request: Request): Promise<string> {
   for (let attempt = 1; ; attempt++) {
-    const [, buffer] = await Application.scheduleRequest(request);
-    const data = Application.arrayBufferToUTF8String(buffer);
-    const unknownResponse: unknown = JSON.parse(data);
+    const [response, buffer] = await Application.scheduleRequest(request);
 
-    if (
-      unknownResponse == undefined ||
-      typeof unknownResponse !== "object" ||
-      !("data" in unknownResponse || "errors" in unknownResponse)
-    ) {
-      throw new Error(`Failed to parse JSON object: ${String(unknownResponse)}`);
+    if (response.headers["cf-mitigated"] === "challenge") {
+      throw new CloudflareError({
+        // The API has its own domain, so its challenge can't be solved on the website
+        url: request.url,
+        method: "GET",
+        headers: { "user-agent": await Application.getDefaultUserAgent() },
+      });
     }
 
-    const response = unknownResponse as GraphQLResponse<ResponseType>;
-    if (response.errors == undefined) return response.data as ResponseType;
-
-    const message = response.errors.map((error) => error.message).join("\n");
-    // Quick requests are told how long to wait: "please try again in 2 seconds."
-    const wait = /again in (\d+) second/.exec(message)?.[1];
-    if (wait == undefined || attempt === MAX_ATTEMPTS) {
-      throw new Error(`AllManga returned an error: ${message}`);
+    const body = Application.arrayBufferToUTF8String(buffer);
+    // The API tells quick requests how long to wait, with the status of a successful request
+    const wait = /Too many requests, please try again in (\d+) second/.exec(body)?.[1];
+    if (wait && attempt < 6) {
+      await Application.sleep(Number(wait));
+      continue;
     }
-    await Application.sleep(Number(wait));
+
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Request to ${request.url} failed with status ${response.status}`);
+    }
+    return body;
   }
 }
