@@ -108,3 +108,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-28: TempleScan (alpha.36) asks the site's images endpoint for comic pages, so it no longer uses a WebView, and adds genre, type and title options. A chosen status no longer hides novels.
 - 2026-12-28: TempleScan (alpha.37) shows Novels above Top Picks.
 - 2026-12-28: TempleScan (alpha.38) shows ratings on Trending and New Series.
+- 2026-12-30: NovelArchive (alpha.64) is rewritten to inkdex's December 2026 guide, with the site's home order and a Source filter.
+- 2026-12-30: The guides, source rules, `pr-branch.sh` and scaffolder follow inkdex's December 2026 guide, and the Inkdex Compliance workflow checks a submission branch.

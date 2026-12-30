@@ -1,411 +1,262 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  ContentRating,
-  URL,
-  type Chapter,
-  type ChapterDetails,
-  type SearchResultItem,
-  type SourceManga,
-  type Tag,
-} from "@paperback/types";
+import { ContentRating, type MangaInfo, type Tag } from "@paperback/types";
 import * as cheerio from "cheerio";
 
+import { getDefaultGenres, getHideAdultNovels } from "./forms";
 import {
-  ADULT_EXCLUSIONS,
+  ADULT_GENRES,
+  API_URL,
   DOMAIN,
-  MATURE_RATING_GENRES,
-  NON_GENRE_VALUES,
-  type ChapterDetailResponse,
-  type GenreOption,
+  MATURE_GENRES,
+  NON_GENRES,
+  type ChapterResponse,
+  type GenresResponse,
+  type GenreStates,
   type Novel,
-  type NovelListItem,
-  type NovelSource,
-  type SourceChapter,
-  type SourceChapterDetailResponse,
-  type TriState,
+  type NovelListResponse,
+  type NovelResponse,
+  type ParsedChapter,
+  type ParsedNovel,
+  type SourceChapterResponse,
+  type SourceChaptersResponse,
+  type SourcesResponse,
 } from "./models";
-import { repairMojibake } from "./utils";
 
-// Paperback rejects ids containing characters outside this set.
-const SAFE_ID_REGEX = /[^a-zA-Z0-9._\-@()[\]%?#+=/&:]/g;
-
-export const encodeId = (value: string): string =>
-  value.replace(SAFE_ID_REGEX, (char) => {
-    const encoded = encodeURIComponent(char);
-    return encoded !== char ? encoded : `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
-  });
-
-export const decodeId = (value: string): string => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-};
-
-const parseCoverUrl = (novel: Novel): string => {
-  const path = (novel.cover_url ?? novel.image_url ?? novel.novel_image ?? "").trim();
-  if (!path) throw new Error("No cover returned for this novel");
-  const url = path.startsWith("//")
-    ? `https:${path}`
-    : path.startsWith("/")
-      ? `${DOMAIN}${path}`
-      : path;
-  if (!/^https?:\/\/[^/\s?#]+(?:[/?#]|$)/i.test(url)) throw new Error("Invalid novel cover URL");
-  return url;
-};
-
-const parseGenres = (novel: Novel): string[] => {
-  const seen = new Set<string>();
-  return (novel.genres ?? "")
-    .split(",")
-    .map((genre) => genre.trim())
-    .filter((genre) => {
-      const key = genre.toLowerCase();
-      if (!genre || NON_GENRE_VALUES.has(key) || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-};
-
-const parseStatus = (novel: Novel): string | undefined => {
-  const status = (novel.release_status ?? novel.ongoing)?.trim();
-  if (!status) return undefined;
-  return status
+// The app rejects IDs with characters outside this set, and genres such as "r*pe" have them
+export function toGenreId(genre: string): string {
+  return genre
     .toLowerCase()
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-};
-
-const cleanDescription = (value?: string | null): string => {
-  if (!value) return "";
-  return Application.decodeHTMLEntities(value)
-    .replace(/\s*show more\s*$/i, "")
-    .replace(/[ \t]+\n/g, "\n")
-    .trim();
-};
-
-const decodeText = (value?: string | null): string =>
-  value ? Application.decodeHTMLEntities(value).trim() : "";
-
-export const contentRatingForGenres = (genres: string[]): ContentRating => {
-  const normalizedGenres = genres.map((genre) => genre.toLowerCase());
-  if (
-    normalizedGenres.some(
-      (genre) => ADULT_EXCLUSIONS.includes(genre) && !MATURE_RATING_GENRES.includes(genre),
-    )
-  ) {
-    return ContentRating.ADULT;
-  }
-  if (normalizedGenres.some((genre) => MATURE_RATING_GENRES.includes(genre))) {
-    return ContentRating.MATURE;
-  }
-  return ContentRating.EVERYONE;
-};
-
-const escapeXml = (value: string): string =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-
-export const parseNovelList = (novels: Novel[]): NovelListItem[] =>
-  novels.flatMap((novel) => {
-    const title = decodeText(novel.title);
-    if (!title || !String(novel.id ?? "").trim()) return [];
-    let imageUrl: string;
-    try {
-      imageUrl = parseCoverUrl(novel);
-    } catch {
-      // A malformed card must not reject the entire listing at the native bridge.
-      return [];
-    }
-    const chapterCount = novel.chapter_names?.length || Number(novel.total_chapters) || 0;
-    const latestName = novel.chapter_names?.at(-1) ?? "";
-    const releaseMatch = novel.latest_release?.match(
-      /\b(?:chapter|chap\.?|ch\.?|episode|ep\.?)\s*#?\s*(\d[\d,]*(?:\.\d+)?)/i,
+    .replace(/[^a-zA-Z0-9._\-@()[\]?#+=/&:]/gu, (char) =>
+      encodeURIComponent(char).replace(/^[!'*~]$/, `%${char.charCodeAt(0).toString(16)}`),
     );
-    const date = novel.updated_at ? new Date(novel.updated_at) : undefined;
-    const genres = parseGenres(novel);
-    const views = Number(novel.views_number ?? novel.views);
-    return [
-      {
-        mangaId: encodeId(String(novel.id)),
-        title,
-        imageUrl,
+}
+
+export function filterGenres(genres: GenreStates, state: "included" | "excluded"): string[] {
+  return Object.entries(genres)
+    .filter((entry) => entry[1] === state)
+    .map(([id]) => decodeURIComponent(id));
+}
+
+export function parseContentRating(genres: string[]): ContentRating {
+  const adultGenres = genres.filter((genre) => ADULT_GENRES.includes(genre.toLowerCase()));
+  if (adultGenres.length === 0) return ContentRating.EVERYONE;
+
+  return adultGenres.every((genre) => MATURE_GENRES.includes(genre.toLowerCase()))
+    ? ContentRating.MATURE
+    : ContentRating.ADULT;
+}
+
+function parseNovelGenres(novel: Novel): string[] {
+  const genres = (novel.genres ?? "").split(",").map((genre) => genre.trim());
+
+  return genres.filter(
+    (genre, index) =>
+      genre !== "" &&
+      !NON_GENRES.includes(genre.toLowerCase()) &&
+      genres.findIndex((other) => other.toLowerCase() === genre.toLowerCase()) === index,
+  );
+}
+
+function parseCoverUrl(novel: Novel): string {
+  const cover = novel.cover_url || `${API_URL}/${novel.id}/cover`;
+  return cover.startsWith("/") ? `${DOMAIN}${cover}` : cover;
+}
+
+// "Chapter 2 - 2: The Joy of Being" has the number 2 and the title "The Joy of Being"
+function parseChapterName(name: string): { chapNum: number | undefined; title: string } {
+  const match = /^chapter\s+(\d+(?:\.\d+)?)\s*[-:–.]?\s*/i.exec(name);
+  const number = match?.[1];
+  const title = name.slice(match?.[0].length ?? 0);
+  const repeated = /^(\d+(?:\.\d+)?)\s*[-:–.]\s*/.exec(title);
+
+  return {
+    chapNum: number ? Number(number) : undefined,
+    // Some titles only repeat the number
+    title: /^[\d.]+$/.test(title)
+      ? ""
+      : repeated && repeated[1] === number
+        ? title.slice(repeated[0].length)
+        : title,
+  };
+}
+
+export function parseNovelList(body: string): { novels: ParsedNovel[]; hasNextPage: boolean } {
+  const { novels, pagination } = JSON.parse(body) as NovelListResponse;
+
+  return {
+    novels: novels.map((novel) => {
+      if (!novel.id || !novel.title) throw new Error("Novel without an ID or title in the list");
+
+      const genres = parseNovelGenres(novel);
+      const chapterCount = Number(novel.total_chapters) || 0;
+      // The latest release is sometimes a time, such as "9 hours ago", instead of a chapter
+      const latestChapter = /\b(?:chapter|ch)\b\.?\s*#?(\d+(?:\.\d+)?)/i.exec(
+        novel.latest_release ?? "",
+      )?.[1];
+
+      return {
+        mangaId: novel.id,
+        title: novel.title,
+        imageUrl: parseCoverUrl(novel),
+        subtitle:
+          [
+            latestChapter ? `Ch. ${latestChapter}` : chapterCount && `${chapterCount} Chapters`,
+            novel.rating && `★ ${novel.rating.toFixed(1)}`,
+          ]
+            .filter(Boolean)
+            .join(" • ") || undefined,
+        contentRating: parseContentRating(genres),
         genres,
-        contentRating: contentRatingForGenres(genres),
-        author: decodeText(novel.author) || undefined,
-        summary: cleanDescription(novel.description) || undefined,
-        rating:
-          novel.rating != null && Number.isFinite(novel.rating) && novel.rating > 0
-            ? Math.min(5, Math.max(0, novel.rating))
-            : undefined,
-        views: Number.isFinite(views) ? views : undefined,
+        summary: novel.description ?? "",
         chapterCount,
-        latestChapter: releaseMatch
-          ? Number(releaseMatch[1].replace(/,/g, ""))
-          : cleanChapterName(latestName).chapNum,
-        publishDate: date && !Number.isNaN(date.getTime()) ? date : undefined,
-      },
-    ];
-  });
+        publishDate: novel.updated_at ? new Date(novel.updated_at) : undefined,
+      };
+    }),
+    hasNextPage: pagination?.has_next ?? false,
+  };
+}
 
-export const filterNovelList = (
-  items: NovelListItem[],
-  genres: TriState,
-  hideAdult: boolean,
-  match = "all",
-): NovelListItem[] => {
-  const includes = pickGenreValues(genres, "included");
-  const excludes = pickGenreValues(genres, "excluded");
-  return items.filter((item) => {
-    if (hideAdult && item.contentRating !== ContentRating.EVERYONE) return false;
-    const values = item.genres.map((genre) => genre.toLowerCase());
+// The website doesn't filter its feeds, so the settings are applied here
+export function parseFeed(body: string): ParsedNovel[] {
+  const defaultGenres = getDefaultGenres();
+  const included = filterGenres(defaultGenres, "included");
+  const excluded = filterGenres(defaultGenres, "excluded");
+  if (getHideAdultNovels()) excluded.push(...ADULT_GENRES);
+
+  return parseNovelList(body).novels.filter((novel) => {
+    const genres = novel.genres.map((genre) => genre.toLowerCase());
     return (
-      !excludes.some((genre) => values.includes(genre)) &&
-      (!includes.length ||
-        (match === "any"
-          ? includes.some((genre) => values.includes(genre))
-          : includes.every((genre) => values.includes(genre))))
+      included.every((genre) => genres.includes(genre)) &&
+      !excluded.some((genre) => genres.includes(genre))
     );
   });
-};
+}
 
-export const toSearchResultItem = (item: NovelListItem) =>
-  ({
-    mangaId: item.mangaId,
-    title: item.title,
-    imageUrl: item.imageUrl,
-    subtitle:
-      [
-        item.latestChapter != null
-          ? `Ch. ${item.latestChapter}`
-          : item.chapterCount > 0
-            ? `${item.chapterCount} Chapters`
-            : undefined,
-        item.rating != null ? `★ ${item.rating.toFixed(1)}` : undefined,
-      ]
-        .filter(Boolean)
-        .join(" • ") || undefined,
-    contentRating: item.contentRating,
-  }) satisfies SearchResultItem;
+export function parseMangaDetails(body: string): MangaInfo {
+  const { novel } = JSON.parse(body) as NovelResponse;
 
-export const parseMangaDetails = (novel: Novel, mangaId: string): SourceManga => {
-  const primaryTitle = decodeText(novel.title) || "Untitled";
-  const seen = new Set([primaryTitle.toLowerCase()]);
-  const secondaryTitles: string[] = [];
-  for (const alias of novel.associated_names ?? []) {
-    const title = decodeText(alias);
-    const key = title.toLowerCase();
-    if (!title || seen.has(key)) continue;
-    seen.add(key);
-    secondaryTitles.push(title);
-  }
+  if (!novel.title) throw new Error("No title found in the novel details");
 
-  const genres = parseGenres(novel);
-  const tags: Tag[] = genres.map((genre) => ({
-    id: encodeId(genre.toLowerCase()),
-    title: genre,
-  }));
-
-  const percentage =
-    novel.rating != null && Number.isFinite(novel.rating)
-      ? Math.min(1, Math.max(0, novel.rating / 5))
-      : undefined;
-  const additionalInfo =
-    percentage === undefined
-      ? undefined
-      : {
-          Rating: `${Math.round(percentage * 100)}%${
-            novel.rating_count ? ` · ${novel.rating_count} ratings` : ""
-          }`,
-        };
-
+  const genres = parseNovelGenres(novel);
   return {
-    mangaId,
-    mangaInfo: {
-      primaryTitle,
-      secondaryTitles,
-      thumbnailUrl: parseCoverUrl(novel),
-      synopsis: cleanDescription(novel.description),
-      author: decodeText(novel.author) || undefined,
-      status: parseStatus(novel),
-      rating: percentage,
-      contentRating: contentRatingForGenres(genres),
-      contentType: "novel",
-      tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : undefined,
-      additionalInfo,
-      shareUrl: `${DOMAIN}/novel?id=${novel.id}`,
-    },
+    primaryTitle: novel.title,
+    secondaryTitles: novel.associated_names ?? [],
+    thumbnailUrl: parseCoverUrl(novel),
+    synopsis: novel.description ?? "",
+    author: novel.author && novel.author !== "Unknown" ? novel.author : undefined,
+    status: novel.release_status || undefined,
+    rating: novel.rating ? novel.rating / 5 : undefined,
+    contentRating: parseContentRating(genres),
+    contentType: "novel",
+    tagGroups: [
+      {
+        id: "genres",
+        title: "Genres",
+        tags: genres.map((genre) => ({ id: toGenreId(genre), title: genre })),
+      },
+    ],
+    additionalInfo: novel.rating_count ? { Ratings: String(novel.rating_count) } : undefined,
+    shareUrl: `${DOMAIN}/novel?id=${novel.id}`,
   };
-};
+}
 
-const cleanChapterName = (name: string): { chapNum?: number; title: string } => {
-  const decoded = Application.decodeHTMLEntities(name);
-  const keywordMatch = decoded.match(
-    /^\s*(?:chapter|chap\.?|ch\.?|episode|ep\.?)\s*(\d+(?:\.\d+)?)\s*[-:–.]?\s*/i,
-  );
-  const match = keywordMatch ?? decoded.match(/^\s*(\d+(?:\.\d+)?)\s*[-:–.]\s+/);
-  const parsedNumber = match ? parseFloat(match[1]) : NaN;
-  let title = (match ? decoded.slice(match[0].length) : decoded).trim();
-  if (Number.isFinite(parsedNumber)) {
-    const repeated = title.match(/^(\d+(?:\.\d+)?)\s*[-:–.]\s*/);
-    if (repeated && parseFloat(repeated[1]) === parsedNumber) {
-      title = title.slice(repeated[0].length);
-    }
-  }
-  return { chapNum: Number.isFinite(parsedNumber) ? parsedNumber : undefined, title };
-};
+export function parseChapters(body: string): ParsedChapter[] {
+  const { novel } = JSON.parse(body) as NovelResponse;
 
-export const parseChapters = (novel: Novel, sourceManga: SourceManga): Chapter[] =>
-  (novel.chapter_names?.length
+  // The website numbers the chapters itself when it has no names for them
+  const names = novel.chapter_names?.length
     ? novel.chapter_names
-    : Array.from(
-        { length: Number(novel.total_chapters) || 0 },
-        (_, index) => `Chapter ${index + 1}`,
-      )
-  ).map((rawName, index) => {
-    const { chapNum, title } = cleanChapterName((rawName ?? "").trim());
-    const chapterNumber = chapNum ?? index + 1;
-    // Native reader IDs are 1-based positions even when the printed number differs.
+    : Array.from({ length: Number(novel.total_chapters) || 0 }, () => "");
+
+  return names.map((name, index) => {
+    const { chapNum, title } = parseChapterName(name);
     return {
+      // The reader uses the position, even when the name has a different number
       chapterId: String(index + 1),
-      sourceManga,
+      chapNum: chapNum ?? index + 1,
+      title,
       langCode: "en",
-      chapNum: chapterNumber,
-      title: title || undefined,
-      version: "NovelArchive",
       volume: 0,
-      sortingIndex: index,
     };
   });
+}
 
-export const parseSourceChapters = (
-  novelSource: NovelSource,
-  chapters: SourceChapter[],
-  sourceManga: SourceManga,
-): Chapter[] => {
-  const displayName =
-    novelSource.label?.trim() ||
-    novelSource.id.replace(/[-_]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
-  return chapters.map((chapter, index) => {
-    const parsedNumber =
-      typeof chapter.number === "number" ? chapter.number : parseFloat(String(chapter.number));
-    const chapNum = Number.isFinite(parsedNumber) ? parsedNumber : index + 1;
-    const { title } = cleanChapterName((chapter.title ?? "").trim());
+export function parseSources(body: string): Tag[] {
+  const { sources } = JSON.parse(body) as SourcesResponse;
+  return sources.map((source) => ({ id: source.id, title: source.label || source.id }));
+}
+
+export function parseSourceChapters(body: string): ParsedChapter[] {
+  const { chapters } = JSON.parse(body) as SourceChaptersResponse;
+
+  return chapters.map((chapter) => {
+    const { chapNum, title } = parseChapterName(chapter.title ?? "");
     return {
-      chapterId: `${encodeId(novelSource.id)}:${encodeId(String(chapter.number))}`,
-      sourceManga,
+      chapterId: String(chapter.number),
+      chapNum: chapNum ?? chapter.number,
+      title,
       langCode: "en",
-      chapNum,
-      title: title || undefined,
-      version: displayName,
       volume: 0,
-      sortingIndex: index,
     };
   });
-};
+}
 
-export const mergeChapterVersions = (...lists: Chapter[][]): Chapter[] =>
-  lists
-    .flat()
-    .sort((left, right) => left.chapNum - right.chapNum)
-    .map((chapter, sortingIndex) => ({ ...chapter, sortingIndex }));
+export function parseGenres(body: string): Tag[] {
+  const { genres } = JSON.parse(body) as GenresResponse;
 
-const wrapXhtml = (bodyHtml: string, heading: string): string => {
-  const title = heading ? `<h2>${escapeXml(heading)}</h2>` : "";
-  return `<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8"/></head><body>${title}${bodyHtml}</body></html>`;
-};
+  return genres
+    .filter((genre) => !NON_GENRES.includes(genre.value.toLowerCase()))
+    .map((genre) => ({
+      id: toGenreId(genre.value),
+      title: genre.label,
+    }));
+}
 
-const textToXhtml = (text: string, heading: string): string =>
-  wrapXhtml(
-    Application.decodeHTMLEntities(text)
-      .replace(/\u00a0/g, " ")
-      .split(/\r?\n+/)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-      .map((line) => `<p>${escapeXml(line)}</p>`)
-      .join(""),
-    heading,
-  );
+export function parseChapterDetails(body: string): string {
+  const { chapter } = JSON.parse(body) as ChapterResponse;
 
-const validateChapterContent = (content: string): void => {
-  if (
-    !content.trim() ||
-    (content.length < 60 && /chapter\s+(not\s+found|does\s+not\s+exist)/i.test(content))
-  )
-    throw new Error("No content returned for this chapter");
-  if (/Security Check Required\s+Please complete the security check/i.test(content.trim()))
-    throw new Error(
-      "NovelArchive returned an upstream security check. Try another chapter version or open the site.",
-    );
-};
-
-// XML serialization closes void elements without losing mirror formatting.
-const htmlToXhtml = (html: string, heading: string): string => {
-  const $ = cheerio.load(html, null, false);
-  $("script, style").remove();
-  $("img[src]").each((_, image) => {
-    const src = $(image).attr("src")!;
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(src))
-      $(image).attr("src", new URL(`${DOMAIN}/`).update(src).toString());
-  });
-  if ($.root().text().trim() || !$("img[src]").length) validateChapterContent($.root().text());
-  return wrapXhtml($.html({ xml: true }), $("h1, h2").length > 0 ? "" : heading);
-};
-
-export const parseChapterDetails = (
-  response: ChapterDetailResponse,
-  chapter: Chapter,
-): ChapterDetails => {
-  const content = (response.chapter?.content ?? response.content ?? "").trim();
-  validateChapterContent(content);
-  return {
-    type: "html",
-    id: chapter.chapterId,
-    mangaId: chapter.sourceManga.mangaId,
-    html: textToXhtml(content, chapter.title ?? ""),
-  };
-};
-
-export const parseSourceChapterDetails = (
-  response: SourceChapterDetailResponse,
-  chapter: Chapter,
-): ChapterDetails => {
-  const html = repairMojibake(
-    (response.content_html ?? response.chapter?.content_html ?? response.content ?? "").trim(),
-  );
-  if (!html) {
-    throw new Error(`No content returned for chapter ${chapter.chapterId}`);
+  // The website's own copies are plain text
+  const $ = cheerio.load("", null, false);
+  for (const line of (chapter.content ?? "").split(/\n+/)) {
+    if (line.trim()) $.root().append($("<p></p>").text(line.trim()));
   }
-  return {
-    type: "html",
-    id: chapter.chapterId,
-    mangaId: chapter.sourceManga.mangaId,
-    html: htmlToXhtml(html, chapter.title ?? ""),
-  };
-};
 
-export const parseGenreOptions = (genres: GenreOption[]): Tag[] => {
-  const seen = new Set<string>();
-  return genres.flatMap((genre) => {
-    const value = genre.value.trim().toLowerCase();
-    const key = value.toLowerCase();
-    if (!value || NON_GENRE_VALUES.has(key) || seen.has(key)) return [];
-    seen.add(key);
-    return [{ id: encodeId(value), title: decodeText(genre.label) || value }];
+  return toXhtml($);
+}
+
+export function parseSourceChapterDetails(body: string): string {
+  const { content_html } = JSON.parse(body) as SourceChapterResponse;
+
+  const $ = cheerio.load(repairEncoding(content_html ?? ""), null, false);
+  $("script, style").remove();
+  $("img[src^='/']").each((_, image) => {
+    $(image).attr("src", `${DOMAIN}${$(image).attr("src")}`);
   });
-};
 
-export const pickGenreValues = (
-  genres: TriState | undefined,
-  state: "included" | "excluded",
-): string[] =>
-  Object.entries(genres ?? {})
-    .filter(([, value]) => value === state)
-    .map(([id]) => decodeId(id).toLowerCase());
+  return toXhtml($);
+}
+
+function toXhtml($: cheerio.CheerioAPI): string {
+  const text = $.root().text();
+  if (!text.trim() && $("img").length === 0) throw new Error("No text found for this chapter");
+  // Some chapters were saved while the original website asked for a security check
+  if (/Security Check Required\s*Please complete the security check/i.test(text)) {
+    throw new Error("The website has a security check instead of the text of this chapter");
+  }
+
+  // The reader needs XHTML, which closes tags such as <br>
+  return `<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>${$.html({ xml: true })}</body></html>`;
+}
+
+// Some sources have UTF-8 text that was read as Latin-1, such as "â€™" instead of "’"
+function repairEncoding(text: string): string {
+  return text.replace(/[\u0080-\u00ff]+/g, (characters) => {
+    const bytes = Uint8Array.from(characters, (character) => character.charCodeAt(0));
+    // Text that isn't UTF-8 decodes to undefined in the app, and is kept as it is
+    const decoded = Application.arrayBufferToUTF8String(bytes.buffer) as string | undefined;
+    return decoded && !decoded.includes("\ufffd") ? decoded : characters;
+  });
+}

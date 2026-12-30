@@ -1,15 +1,16 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/types";
 
 export default {
   name: "NovelArchive",
   description: "Extension that pulls content from novelarchive.st.",
-  version: "1.0.0-alpha.63",
+  version: "1.0.0-alpha.64",
   icon: "icon.png",
   language: "en",
-  contentRating: ContentRating.ADULT,
+  contentRating: ContentRating.EVERYONE,
   capabilities: [
     SourceIntents.CHAPTER_PROVIDING,
     SourceIntents.CLOUDFLARE_BYPASS_PROVIDING,
@@ -17,7 +18,7 @@ export default {
     SourceIntents.SEARCH_RESULT_PROVIDING,
     SourceIntents.SETTINGS_FORM_PROVIDING,
   ],
-  badges: [{ label: "Novel", textColor: "#ffffff", backgroundColor: "#3baf4b" }],
+  badges: [],
   developers: [
     {
       name: "Popmango",
