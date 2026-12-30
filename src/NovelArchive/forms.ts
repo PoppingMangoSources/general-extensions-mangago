@@ -24,6 +24,14 @@ export function setHideAdultNovels(value: boolean): void {
   Application.setState(value, "novelarchive_hide_adult");
 }
 
+export function getHideMtl(): boolean {
+  return (Application.getState("novelarchive_hide_mtl") as boolean | undefined) ?? false;
+}
+
+export function setHideMtl(value: boolean): void {
+  Application.setState(value, "novelarchive_hide_mtl");
+}
+
 export function getDefaultGenres(): GenreStates {
   return (Application.getState("novelarchive_default_genres") as GenreStates | undefined) ?? {};
 }
@@ -57,6 +65,16 @@ export class SettingsForm extends Form {
             value: getHideAdultNovels(),
             onValueChange: closureSelector(this, "hideAdultNovels", async (value) => {
               setHideAdultNovels(value);
+              Application.invalidateDiscoverSections();
+              this.reloadForm();
+            }),
+          }),
+          ToggleRow("hideMtl", {
+            title: "Hide MTL",
+            subtitle: "Hides novels and chapters with MTL in their title",
+            value: getHideMtl(),
+            onValueChange: closureSelector(this, "hideMtl", async (value) => {
+              setHideMtl(value);
               Application.invalidateDiscoverSections();
               this.reloadForm();
             }),

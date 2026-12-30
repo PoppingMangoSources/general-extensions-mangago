@@ -37,6 +37,10 @@ Keep manga IDs and native chapter IDs unchanged. Mirror IDs remain `<source>:<nu
 The array position is the native API's actual addressing contract, so the general prohibition
 on inventing positional chapter IDs does not apply here.
 
+The API answers `ratelimit-policy: 900;w=300` (900 requests per 5 minutes); ours allows 750. Site pages and
+one API response saved in July 2026 on `.cc` match the table. Two fields come from them: a missing
+`release_status` falls back to `ongoing`, and views are in `views_number`.
+
 ## Verified traps and fixes
 
 - **Latest-release labels and native reader IDs are distinct.** Listing responses usually omit
@@ -88,24 +92,36 @@ both forms and the setting accessors; the state keys are unchanged, so readers k
 update probe, the genre memo and `utils.ts` are gone. `node scripts/check-sources.mjs --submission
 NovelArchive` passes.
 
-Compared on 2026-12-30 with our merged Aidoku source and with Mana's. From Aidoku came the site's home
-order (Trending, Popular, Recently Updated, Top Rated, Editor's Choice, Recently Added, Genres), the
-Source filter, genre ids that keep their punctuation, pasted reader links with their parameters in any
-order, and leaving out an `Unknown` author. Entity decoding and "show more" stripping were removed: none
+The home order is the owner's, not the site's: Trending, Top Rated, Recently Added, Latest Updates,
+Editor's Choice, Genres (alpha.65). Trending cards show the rating and author, Editor's Choice the rating
+and views. **Hide MTL** (off by default) hides novels and chapters with MTL in their title, as our Aidoku source
+does, unless the search itself says MTL. The site has no favicon, so the icon is its logo trimmed onto its
+own background colour. The site sends statuses in lower case; the title page shows them with a capital.
+
+Compared on 2026-12-30 with our merged Aidoku source and with Mana's. From Aidoku came the Source
+filter, genre ids that keep their punctuation, pasted reader links with their parameters in any order,
+Hide MTL, and leaving out an `Unknown` author. Entity decoding and "show more" stripping were removed: none
 of 200 sampled descriptions needed them. Not brought over, since other contributors added them there
-later: hiding machine translations, hiding watermarks and choosing chapter sources.
+later: hiding watermarks and choosing chapter sources.
+
+Restored in alpha.65 after `npm run compare -- NovelArchive 4ea741d0` against the version before the
+rewrite: the chapter title above the text, `Chap`/`Episode`/bare-number chapter names, comma numbers in
+the latest release, clean alternative titles, the text `views` fallback, `//` and relative image links,
+upper case genre id codes (saved default genres use them), and Hide Adult on pasted links. Novel ids can be
+UUIDs with hyphens. Changed on purpose: names without a number lose their leading colon, `Unknown` authors
+are hidden, and the title page shows the number of ratings without repeating the rating.
 
 ## Verification
 
-Offline, alpha.64: types, lint, format, the source rules and 12 unit tests covering subtitles, ids, mirror
-order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
+Offline, alpha.65: types, lint, format, the source rules and 21 unit tests covering subtitles, status, home
+cards, Hide MTL, ids, mirror order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
 and the security placeholder.
 
 Live, alpha.61 (2026-11-09): the six default tests, all Discover sections, sorts, statuses, genre
 matching, and native and mirror chapter 1 of LOTM (`69faadd3a5f4c7d1b734d49f`) and Ghost Story
 (`6a162ec14f942c668d69a598`).
 
-Unverified: alpha.64 against the live site (Cloudflare refuses the cloud sandbox outright, in a browser
+Unverified: alpha.65 against the live site (Cloudflare refuses the cloud sandbox outright, in a browser
 too) and anything on a device.
 
 ## Title page details, 2026-11-22

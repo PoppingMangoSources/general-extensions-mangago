@@ -80,7 +80,11 @@ export type Novel = {
   latest_release?: string | null;
   rating?: number | null;
   rating_count?: number | null;
+  views?: string | number | null;
+  views_number?: number | null;
   release_status?: string | null;
+  // The website's fallback for a missing release status
+  ongoing?: string | null;
   updated_at?: string | null;
   // Only filled in on the details endpoint
   chapter_names?: string[] | null;
@@ -120,6 +124,9 @@ export type ParsedNovel = {
   title: string;
   imageUrl: string;
   subtitle: string | undefined;
+  author: string | undefined;
+  rating: string | undefined;
+  views: string | undefined;
   contentRating: ContentRating;
   genres: string[];
   summary: string;

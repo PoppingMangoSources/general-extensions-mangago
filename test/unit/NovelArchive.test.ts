@@ -47,11 +47,12 @@ Object.defineProperty(globalThis, "Application", {
 });
 
 // The network module reads stored cookies as soon as it loads
-const { SearchForm, setDefaultGenres, setHideAdultNovels } =
+const { SearchForm, setDefaultGenres, setHideAdultNovels, setHideMtl } =
   await import("../../src/NovelArchive/forms");
 const { NovelArchive } = await import("../../src/NovelArchive/main");
 const { makeRequest } = await import("../../src/NovelArchive/network");
 const {
+  buildChapterHtml,
   parseChapterDetails,
   parseChapters,
   parseGenres,
@@ -88,6 +89,7 @@ beforeEach(() => {
   head = { status: 200, headers: {} };
   setDefaultGenres({});
   setHideAdultNovels(false);
+  setHideMtl(false);
 });
 
 void test("only the challenge header means Cloudflare, and other failures keep their status", async () => {
@@ -103,6 +105,8 @@ void test("cards name the latest chapter, or the total when the release isn't a 
     ["Vol 7 Chapter 38", "5950", "Ch. 38 • ★ 4.5"],
     ["Ch. #12.5", "20", "Ch. 12.5 • ★ 4.5"],
     ["Chapter 0 - Prologue", "1", "Ch. 0 • ★ 4.5"],
+    ["Chapter 1,234: Return", "1300", "Ch. 1234 • ★ 4.5"],
+    ["Episode 12", "20", "Ch. 12 • ★ 4.5"],
     ["9 hours ago", "1766", "1766 Chapters • ★ 4.5"],
     ["Unknown", "226", "226 Chapters • ★ 4.5"],
   ] as const) {
@@ -140,12 +144,105 @@ void test("details and the genre list share IDs, which keep the punctuation of a
   assert.equal(tags.author, undefined);
 });
 
+void test("the status starts with a capital and falls back like the website", () => {
+  for (const [fields, expected] of [
+    [{ release_status: "ongoing" }, "Ongoing"],
+    [{ release_status: "Completed" }, "Completed"],
+    [{ release_status: null, ongoing: "hiatus" }, "Hiatus"],
+    [{ release_status: "ON_HOLD" }, "On Hold"],
+    [{}, undefined],
+  ] as const) {
+    assert.equal(parseMangaDetails(details(fields)).status, expected);
+  }
+});
+
+void test("stored genre IDs keep their upper case codes", () => {
+  assert.equal(toGenreId("R*pe"), "r%2Ape");
+  assert.equal(toGenreId("Slice of Life"), "slice%20of%20life");
+});
+
+void test("covers and illustrations accept every kind of link", () => {
+  const links = [
+    ["//cdn.example/a.jpg", "https://cdn.example/a.jpg"],
+    ["/a.jpg", "https://novelarchive.st/a.jpg"],
+    ["img/a.jpg", "https://novelarchive.st/img/a.jpg"],
+    ["https://cdn.example/a.jpg", "https://cdn.example/a.jpg"],
+  ];
+  for (const [link, expected] of links) {
+    assert.equal(parseMangaDetails(details({ cover_url: link })).thumbnailUrl, expected);
+    const html = parseSourceChapterDetails(
+      JSON.stringify({ content_html: `<img src="${link}"/>` }),
+    );
+    assert.ok(html.includes(`src="${expected}"`), html);
+  }
+});
+
+void test("views fall back to the text field", () => {
+  const list = (changes: Partial<Novel>) =>
+    parseNovelList(JSON.stringify({ novels: [{ ...novel, ...changes }] })).novels[0].views;
+  assert.equal(list({ views_number: 12345, views: "1" }), "12.3K");
+  assert.equal(list({ views: "2500" }), "2.5K");
+  assert.equal(list({}), undefined);
+});
+
+void test("a pasted link keeps a hyphenated ID and respects Hide Adult Novels", async () => {
+  const id = "004fb9d9-bbe0-4ff9-984a-da3cabcee62b";
+  const query = { title: `https://novelarchive.st/novel?id=${id}` };
+  reply = () => ({ novel: { ...novel, id, genres: "Adult" } });
+  assert.equal((await NovelArchive.getSearchResults(query, undefined)).items[0].mangaId, id);
+  setHideAdultNovels(true);
+  assert.deepEqual((await NovelArchive.getSearchResults(query, undefined)).items, []);
+});
+
+void test("alternative titles are listed once and leave out the main title", () => {
+  const names = ["Example", " Beispiel ", "Beispiel", "", "Exemple"];
+  assert.deepEqual(parseMangaDetails(details({ associated_names: names })).secondaryTitles, [
+    "Beispiel",
+    "Exemple",
+  ]);
+});
+
+void test("the chapter's title is shown above its text once", () => {
+  assert.match(buildChapterHtml("<p>Text</p>", "Fire & Ice"), /<body><h2>Fire &amp; Ice<\/h2><p>/);
+  assert.doesNotMatch(buildChapterHtml("<h1>One</h1><p>Text</p>", "One"), /<h2>/);
+  assert.match(buildChapterHtml("<p>Text</p>", undefined), /<body><p>Text<\/p><\/body><\/html>$/);
+});
+
+void test("featured cards show the rating with the author or the views", async () => {
+  reply = () => ({
+    novels: [
+      { ...novel, author: "Someone", views_number: 12345 },
+      { ...novel, author: "Unknown", rating: null },
+    ],
+  });
+  const [trending, , , , editors] = await NovelArchive.getDiscoverSections();
+  const read = async (section: typeof trending) =>
+    (await NovelArchive.getDiscoverSectionItems(section!, undefined)).items.map((item) =>
+      item.type === "featuredCarouselItem"
+        ? [item.supertitle, item.infoItems?.map((info) => info.text)]
+        : [],
+    );
+
+  assert.deepEqual(await read(trending), [
+    ["Fantasy", ["4.5", "Someone"]],
+    ["Fantasy", undefined],
+  ]);
+  assert.deepEqual(await read(editors), [
+    ["Someone", ["4.5", "12.3K"]],
+    [undefined, undefined],
+  ]);
+});
+
 void test("chapters use the position as ID and the printed number and title", () => {
   const names = [
     "Chapter 0 - Prologue",
     "Chapter 1.5 - Interlude",
     "Chapter 2 - 2: Joy",
     "Chapter 3 - 3",
+    "Ch. 5: Named",
+    "6 - Bare",
+    ": 107th Huizong",
+    "100 Days",
   ];
   assert.deepEqual(
     parseChapters(details({ chapter_names: names })).map((c) => [c.chapterId, c.chapNum, c.title]),
@@ -153,7 +250,11 @@ void test("chapters use the position as ID and the printed number and title", ()
       ["1", 0, "Prologue"],
       ["2", 1.5, "Interlude"],
       ["3", 2, "Joy"],
-      ["4", 3, ""],
+      ["4", 3, undefined],
+      ["5", 5, "Named"],
+      ["6", 6, "Bare"],
+      ["7", 7, "107th Huizong"],
+      ["8", 8, "100 Days"],
     ],
   );
   assert.deepEqual(
@@ -166,7 +267,7 @@ void test("chapters use the position as ID and the printed number and title", ()
     ).map((c) => [c.chapterId, c.chapNum, c.title]),
     [
       ["7", 5, "Start"],
-      ["8", 8, ""],
+      ["8", 8, undefined],
     ],
   );
 });
@@ -206,7 +307,7 @@ void test("a chapter without text and a saved security check are errors", () => 
   );
 });
 
-void test("Discover sections use the website's feeds in its order and apply the settings", async () => {
+void test("Discover sections keep the owner's order and apply the settings", async () => {
   setDefaultGenres({ fantasy: "included", horror: "excluded" });
   setHideAdultNovels(true);
   reply = (url) => ({
@@ -217,15 +318,7 @@ void test("Discover sections use the website's feeds in its order and apply the 
   const sections = await NovelArchive.getDiscoverSections();
   assert.deepEqual(
     sections.map((section) => section.title),
-    [
-      "Trending",
-      "Popular",
-      "Recently Updated",
-      "Top Rated",
-      "Editor's Choice",
-      "Recently Added",
-      "Genres",
-    ],
+    ["Trending", "Top Rated", "Recently Added", "Latest Updates", "Editor's Choice", "Genres"],
   );
   for (const section of sections.slice(0, -1)) {
     const result = await NovelArchive.getDiscoverSectionItems(section, undefined);
@@ -243,11 +336,10 @@ void test("Discover sections use the website's feeds in its order and apply the 
     requests.map((url) => url.pathname + (url.searchParams.get("sort") ?? "")),
     [
       "/api/novels/trending",
-      "/api/novelspopular",
-      "/api/novels/recently-updated",
       "/api/novelsrating",
-      "/api/novels/editors-choice",
       "/api/novels",
+      "/api/novels/recently-updated",
+      "/api/novels/editors-choice",
     ],
   );
 });
@@ -274,6 +366,33 @@ void test("the genre section hides adult genres and searches only the tapped gen
   assert.equal(requests.at(-1)?.searchParams.get("genres_include"), "slice of life");
 });
 
+void test("hiding MTL drops titles and chapters that say so, unless the search asks for them", async () => {
+  const mtl = { ...novel, title: "Example (MTL)" };
+  reply = (url) => {
+    if (url.pathname.endsWith("/sources")) return { sources: [{ id: "mirror" }] };
+    if (url.pathname.endsWith("/chapters")) return { chapters: [{ number: 1, title: "mtl" }] };
+    if (url.pathname.endsWith("/abc")) {
+      return { novel: { ...novel, chapter_names: ["Chapter 1 - One [MTL]", "Chapter 2 - Mtlx"] } };
+    }
+    return { novels: [novel, mtl], pagination: { has_next: true } };
+  };
+  const count = async () => {
+    const sections = await NovelArchive.getDiscoverSections();
+    return [
+      (await NovelArchive.getDiscoverSectionItems(sections[0]!, undefined)).items.length,
+      (await NovelArchive.getDiscoverSectionItems(sections[1]!, undefined)).items.length,
+      (await NovelArchive.getSearchResults({ title: "example" }, undefined)).items.length,
+      (await NovelArchive.getSearchResults({ title: "example mtl" }, undefined)).items.length,
+      (await NovelArchive.getChapters(manga)).length,
+    ];
+  };
+
+  assert.deepEqual(await count(), [2, 2, 2, 2, 3]);
+  setHideMtl(true);
+  assert.deepEqual(await count(), [1, 1, 1, 2, 1]);
+  assert.equal((await NovelArchive.getChapters(manga))[0]?.chapterId, "2");
+});
+
 void test("search sends every filter, and genres picked in a search replace the defaults", async () => {
   setDefaultGenres({ horror: "included" });
   reply = () => ({ novels: [novel], pagination: { has_next: false } });
@@ -288,7 +407,7 @@ void test("search sends every filter, and genres picked in a search replace the 
     [],
   );
   const result = await NovelArchive.getSearchResults(
-    { title: "lord", metadata: form.getSearchQueryMetadata() },
+    { title: "lord ", metadata: form.getSearchQueryMetadata() },
     { page: 2 },
     { id: "chapters", label: "Chapters" },
   );

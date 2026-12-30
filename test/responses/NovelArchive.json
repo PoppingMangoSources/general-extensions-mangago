@@ -1,0 +1,214 @@
+{
+  "/api/novels": {
+    "novels": [
+      {
+        "id": "abc",
+        "title": "Example",
+        "author": "Someone",
+        "genres": "Fantasy,Action",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "Chapter 1,234 - Return",
+        "rating": 4.5,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      },
+      {
+        "id": "def",
+        "title": "Example (MTL)",
+        "author": "Unknown",
+        "genres": "Adult",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "9 hours ago",
+        "rating": null,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      }
+    ],
+    "pagination": {
+      "has_next": true
+    }
+  },
+  "/api/novels/trending": {
+    "novels": [
+      {
+        "id": "abc",
+        "title": "Example",
+        "author": "Someone",
+        "genres": "Fantasy,Action",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "Chapter 1,234 - Return",
+        "rating": 4.5,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      },
+      {
+        "id": "def",
+        "title": "Example (MTL)",
+        "author": "Unknown",
+        "genres": "Adult",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "9 hours ago",
+        "rating": null,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      }
+    ]
+  },
+  "/api/novels/recently-updated": {
+    "novels": [
+      {
+        "id": "abc",
+        "title": "Example",
+        "author": "Someone",
+        "genres": "Fantasy,Action",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "Chapter 1,234 - Return",
+        "rating": 4.5,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      },
+      {
+        "id": "def",
+        "title": "Example (MTL)",
+        "author": "Unknown",
+        "genres": "Adult",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "9 hours ago",
+        "rating": null,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      }
+    ]
+  },
+  "/api/novels/editors-choice": {
+    "novels": [
+      {
+        "id": "abc",
+        "title": "Example",
+        "author": "Someone",
+        "genres": "Fantasy,Action",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "Chapter 1,234 - Return",
+        "rating": 4.5,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      },
+      {
+        "id": "def",
+        "title": "Example (MTL)",
+        "author": "Unknown",
+        "genres": "Adult",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "9 hours ago",
+        "rating": null,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      }
+    ]
+  },
+  "/api/novels/genres": {
+    "genres": [
+      {
+        "value": "fantasy",
+        "label": "Fantasy"
+      },
+      {
+        "value": "r*pe",
+        "label": "R*pe"
+      },
+      {
+        "value": "browse",
+        "label": "Browse"
+      }
+    ]
+  },
+  "/api/novels/source-list": {
+    "sources": [
+      {
+        "id": "mirror",
+        "label": "Mirror"
+      }
+    ]
+  },
+  "/api/novels/abc": {
+    "novel": {
+      "id": "abc",
+      "title": "Example",
+      "author": "Someone",
+      "genres": "Fantasy,Action",
+      "cover_url": "/api/novels/abc/cover",
+      "description": "A story.",
+      "total_chapters": "4",
+      "latest_release": "Chapter 1,234 - Return",
+      "rating": 4.5,
+      "rating_count": 12,
+      "views_number": 12345,
+      "release_status": "ongoing",
+      "updated_at": "2026-07-25T10:00:00.000Z",
+      "associated_names": ["Example", "Beispiel", "Beispiel"],
+      "chapter_names": ["Chapter 1: Thunder", "Chapter 2 - 2: Joy", ": 107th Huizong", "Ch. 4: End"]
+    }
+  },
+  "/api/novels/abc/sources": {
+    "sources": [
+      {
+        "id": "mirror",
+        "label": "Mirror"
+      }
+    ]
+  },
+  "/api/novels/abc/sources/mirror/chapters": {
+    "chapters": [
+      {
+        "number": 1,
+        "title": "Chapter 1: Thunder"
+      },
+      {
+        "number": 9,
+        "title": ""
+      }
+    ]
+  },
+  "/api/novels/abc/chapters/1": {
+    "chapter": {
+      "content": "\"Brother.\"\n\nHe left <the> room.",
+      "name": "Chapter 1: Thunder",
+      "number": 1
+    }
+  },
+  "/api/novels/abc/sources/mirror/chapters/9": {
+    "content_html": "<p>Itâs<br>done</p><img src=\"/api/novels/abc/img/a.jpg\">"
+  }
+}

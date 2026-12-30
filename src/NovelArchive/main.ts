@@ -22,7 +22,13 @@ import {
   type SourceManga,
 } from "@paperback/types";
 
-import { getDefaultSearch, getHideAdultNovels, SearchForm, SettingsForm } from "./forms";
+import {
+  getDefaultSearch,
+  getHideAdultNovels,
+  getHideMtl,
+  SearchForm,
+  SettingsForm,
+} from "./forms";
 import {
   ADULT_GENRES,
   API_URL,
@@ -33,7 +39,9 @@ import {
 } from "./models";
 import { cookieStorageInterceptor, mainInterceptor, mainRateLimiter, makeRequest } from "./network";
 import {
+  buildChapterHtml,
   filterGenres,
+  isMtl,
   parseChapterDetails,
   parseChapters,
   parseContentRating,
@@ -74,15 +82,10 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     // The IDs match the feeds and sorting options of the website
     return [
       { id: "trending", title: "Trending", type: DiscoverSectionType.featured },
-      { id: "popular", title: "Popular", type: DiscoverSectionType.simpleCarousel },
-      {
-        id: "recently-updated",
-        title: "Recently Updated",
-        type: DiscoverSectionType.chapterUpdates,
-      },
       { id: "rating", title: "Top Rated", type: DiscoverSectionType.simpleCarousel },
-      { id: "editors-choice", title: "Editor's Choice", type: DiscoverSectionType.featured },
       { id: "recent", title: "Recently Added", type: DiscoverSectionType.simpleCarousel },
+      { id: "recently-updated", title: "Latest Updates", type: DiscoverSectionType.chapterUpdates },
+      { id: "editors-choice", title: "Editor's Choice", type: DiscoverSectionType.featured },
       { id: "genres", title: "Genres", type: DiscoverSectionType.genres },
     ];
   }
@@ -114,15 +117,31 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
       case "editors-choice": {
         const body = await makeRequest({ url: `${API_URL}/${section.id}?limit=50`, method: "GET" });
         return {
-          items: parseFeed(body).map((novel) => ({
-            type: "featuredCarouselItem",
-            mangaId: novel.mangaId,
-            title: novel.title,
-            imageUrl: novel.imageUrl,
-            supertitle: novel.genres.slice(0, 3).join(", "),
-            summary: novel.summary,
-            contentRating: novel.contentRating,
-          })),
+          items: parseFeed(body).map((novel) => {
+            const isTrending = section.id === "trending";
+            const rating = novel.rating && ({ symbol: "star.fill", text: novel.rating } as const);
+            const detail = isTrending
+              ? novel.author && ({ symbol: "person.fill", text: novel.author } as const)
+              : novel.views && ({ symbol: "eye.fill", text: novel.views } as const);
+
+            return {
+              type: "featuredCarouselItem",
+              mangaId: novel.mangaId,
+              title: novel.title,
+              imageUrl: novel.imageUrl,
+              supertitle: isTrending ? novel.genres.slice(0, 3).join(", ") : novel.author,
+              summary: novel.summary,
+              infoItems:
+                rating && detail
+                  ? [rating, detail]
+                  : rating
+                    ? [rating]
+                    : detail
+                      ? [detail]
+                      : undefined,
+              contentRating: novel.contentRating,
+            };
+          }),
         };
       }
       case "recently-updated": {
@@ -181,11 +200,15 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     sortingOption?: SortingOption,
   ): Promise<PagedResults<SearchResultItem>> {
     // A pasted link to a novel or its reader opens that novel
-    const linkedId = /novelarchive\.(?:cc|st)\/(?:novel|reader)\?(?:.*&)?(?:id|novel)=(\w+)/.exec(
-      query.title,
-    )?.[1];
+    const linkedId =
+      /novelarchive\.(?:cc|st)\/(?:novel|reader)\?(?:.*&)?(?:id|novel)=([^&#]+)/.exec(
+        query.title,
+      )?.[1];
     if (linkedId) {
       const { mangaInfo } = await this.getMangaDetails(linkedId);
+      if (getHideAdultNovels() && mangaInfo.contentRating !== ContentRating.EVERYONE) {
+        return { items: [] };
+      }
       return {
         items: [
           {
@@ -227,7 +250,8 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     if (getHideAdultNovels()) excluded.push(...ADULT_GENRES);
 
     const url = new URL(API_URL).setQueryItem("page", String(page)).setQueryItem("per_page", "30");
-    if (query?.title) url.setQueryItem("search", query.title).setQueryItem("fuzzy", "1");
+    const title = query?.title.trim();
+    if (title) url.setQueryItem("search", title).setQueryItem("fuzzy", "1");
     // The website doesn't send the values it uses by default
     if (sort !== "recent") url.setQueryItem("sort", sort);
     if (search.status !== "all") url.setQueryItem("status", search.status);
@@ -239,7 +263,12 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     const { novels, hasNextPage } = parseNovelList(
       await makeRequest({ url: url.toString(), method: "GET" }),
     );
-    return { novels, metadata: hasNextPage ? { page: page + 1 } : undefined };
+    // Searching for MTL still finds it
+    const hideMtl = getHideMtl() && !isMtl(title ?? "");
+    return {
+      novels: novels.filter((novel) => !hideMtl || !isMtl(novel.title)),
+      metadata: hasNextPage ? { page: page + 1 } : undefined,
+    };
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
@@ -273,6 +302,7 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
       ...parseChapters(novel).map((chapter) => ({ ...chapter, version: "Novel Archive" })),
       ...sourceChapters.flat(),
     ]
+      .filter((chapter) => !getHideMtl() || !isMtl(chapter.title ?? ""))
       .sort((a, b) => a.chapNum - b.chapNum)
       .map((chapter, sortingIndex) => ({ ...chapter, sourceManga, sortingIndex }));
   }
@@ -281,16 +311,21 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
     const mangaId = chapter.sourceManga.mangaId;
     const [source, number] = chapter.chapterId.split(":");
 
-    let html: string;
+    let content: string;
     if (number) {
       const url = `${API_URL}/${mangaId}/sources/${source}/chapters/${number}`;
-      html = parseSourceChapterDetails(await makeRequest({ url, method: "GET" }));
+      content = parseSourceChapterDetails(await makeRequest({ url, method: "GET" }));
     } else {
       const url = `${API_URL}/${mangaId}/chapters/${source}?prefetch=1`;
-      html = parseChapterDetails(await makeRequest({ url, method: "GET" }));
+      content = parseChapterDetails(await makeRequest({ url, method: "GET" }));
     }
 
-    return { type: "html", id: chapter.chapterId, mangaId, html };
+    return {
+      type: "html",
+      id: chapter.chapterId,
+      mangaId,
+      html: buildChapterHtml(content, chapter.title),
+    };
   }
 }
 
