@@ -38,7 +38,7 @@ jobs:
       - name: Run Tests
         env:
           IGNORE_ERRORS: ${{ github.event_name == 'schedule' && '--ignoreErrors' || '' }}
-        run: npm test -- --flaresolverr http://127.0.0.1:8191/v1 $IGNORE_ERRORS
+        run: npm test -- --flaresolverr http://127.0.0.1:8191/v1 ${IGNORE_ERRORS:+"$IGNORE_ERRORS"}
       - name: Upload Test Results
         if: ${{ github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@v7

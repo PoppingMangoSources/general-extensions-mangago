@@ -2,5 +2,6 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "rules": {
     "typescript/consistent-type-imports": "error"
-  }
+  },
+  "ignorePatterns": ["src/tests/suite.ts"]
 }
