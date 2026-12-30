@@ -399,17 +399,18 @@ export function checkSource(root, name, { base, submission } = {}) {
       );
     }
     const description = config.match(/\bdescription:\s*["'`]([^"'`]*)["'`]/)?.[1];
-    // A source for one other language describes itself in that language (#156).
+    // A source for one other language describes itself in that language (#156). What a reader should
+    // know before installing may follow the guide's sentence.
     if (
       description !== undefined &&
       /^(en|multi)\b/.test(language ?? "en") &&
-      !/^Extension that pulls content from [\w-]+(\.[\w-]+)+\.$/.test(description)
+      !/^Extension that pulls content from [\w-]+(\.[\w-]+)+\.( .+)?$/.test(description)
     ) {
       add(
         "pbconfig-description",
         configFile,
         undefined,
-        `description "${description}": write "Extension that pulls content from <domain>."`,
+        `description "${description}": start it with "Extension that pulls content from <domain>."`,
       );
     }
     const main = fs.existsSync(mainFile) ? splitSource(fs.readFileSync(mainFile, "utf8")).code : "";

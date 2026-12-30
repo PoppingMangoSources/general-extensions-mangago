@@ -32,7 +32,8 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
   around it (celarye, #309). **[guide] [check]**
 - `description`: `Extension that pulls content from <domain>.`, in the site's language (#156
   asked for French on a French site). **[guide] [check]** It is the one text a reader sees before installing, so
-  anything they must set (Chapters Unique by Volume) goes there. **[platform]**
+  anything they must set (Chapters Unique by Volume) or should know first goes there, after the guide's
+  sentence. **[platform]**
 - `language`: IETF tag, such as `en` or `pt-BR`, or `multi`; metadata only, so a multi-language source still needs
   a language setting. **[check]**
 - `capabilities` is an array of `_PROVIDING` intents (#230), and each method the app calls through one
@@ -40,9 +41,10 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
 - `contentRating` is the rating that fits the majority of the site's content. **[guide]** MangaDex is
   `EVERYONE`; each title still carries its own rating.
 - `developers` lists the active maintainers (celarye, #309): `[{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }]`.
-- `badges: []`, or badges from `@inkdex/extension-badges` once inkdex's `package.json` has it; ask
-  before adding the dependency **[guide]**. celarye asked for them on #309 and said they can be
-  skipped. `Simul` means an official simulpub: a fan site that is quick is `Fast` (#309).
+- `badges` come from `@inkdex/extension-badges`, in the template's order (format, image quality, release
+  speed, source, translation), or are `[]`. inkdex's `package.json` lacks the package until #309 merges, so
+  `scripts/pr-branch.sh` adds it; the guide says to ask before adding a dependency **[guide]**. celarye asked
+  for badges on #309 and said they can be skipped. `Simul` means an official simulpub: a fan site that is quick is `Fast` (#309).
 
 ## 2. Files
 

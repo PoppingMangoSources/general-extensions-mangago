@@ -190,7 +190,7 @@ Extensions run in a JS runtime that is **not a browser**, several globals are mi
 - **Return an HTML chapter, not pages.** For a novel/light-novel/web-serial source, `getChapterDetails` returns `ChapterDetails { type: "html", id, mangaId, html }` instead of `pages: string[]`, and `mangaInfo.contentType` is set to `"novel"` (manga sources omit `contentType`). `mangaId`/`chapterId` are still the identifiers even for novels.
 - **Wrap the body in a namespaced XHTML skeleton** the reader (Readium) accepts: `<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>${body}</body></html>`, with the chapter title as an `<h2>` heading. **Self-close void elements** (`<br>`, `<img>`, `<hr>`, …), Readium's XHTML parser rejects them unclosed. `cheerio.load(html, null, false).html({ xml: true })` self-closes them; a hand source needs a `fixVoidElements` pass (keep the void-tag list in `models.ts`). Escape plain-text lines and normalize `&nbsp;`/NBSP.
 - **Number serial chapters by list position** (`chapNum: index + 1`) when the title carries no number; mark the source's own chapters with a distinct `version`.
-- **Mark novel sources in pbconfig** with `badges: [{ label: "Novel", textColor: "#ffffff", backgroundColor: "#3baf4b" }]`; manga sources use `badges: []`.
+- **Mark novel sources in pbconfig** with `ContentFormatBadge.Novel`, `LightNovel` or `WebNovel` from `@inkdex/extension-badges` (`standards.md`, section 1).
 
 ---
 

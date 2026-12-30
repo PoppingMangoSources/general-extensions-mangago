@@ -119,3 +119,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: `0.9/test` became the default branch. Workflows that call a site use FlareSolverr, the
   scheduled tests run daily, Registry Management is limited to inkdex, and `platform.md` is checked
   against the installed SDK.
+- 2026-12-30: NovelArchive has inkdex's badges, the first source here with their package. A submission may add that
+  package and nothing else to the package files, and a description may go on after the guide's sentence.

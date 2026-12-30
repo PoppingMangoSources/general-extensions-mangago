@@ -26,7 +26,7 @@ git log --oneline origin/0.9/stable..upstream/0.9/stable
 START=$(git rev-parse --abbrev-ref HEAD)
 git checkout --quiet -B 0.9/stable origin/0.9/stable
 ID=(-c user.name="Popmango Extensions" -c user.email="297959108+PoppingMangoSources@users.noreply.github.com" -c commit.gpgsign=false)
-KEEP=(README.md AGENTS.md CLAUDE.md .claude .agents .github docs scripts .husky)
+KEEP=(README.md AGENTS.md CLAUDE.md .claude .agents .github docs scripts .husky .gitignore)
 git "${ID[@]}" merge --no-ff --no-commit upstream/0.9/stable || true
 for path in "${KEEP[@]}"; do
   git restore --source=HEAD --staged --worktree -- "$path" 2>/dev/null || true

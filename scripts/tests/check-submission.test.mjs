@@ -108,3 +108,27 @@ void test("a non-conventional subject and an edit to another README line fail", 
   assert.ok(problems.some((p) => p.includes("Conventional")));
   assert.ok(problems.some((p) => p.includes("README")));
 });
+
+void test("the badges package may be added, and nothing else in the package files", () => {
+  const { cwd, git, write, commit } = repo();
+  const lock = (own, packages = {}) =>
+    JSON.stringify({ packages: { "": { devDependencies: own }, ...packages } });
+  git("checkout", "-q", "upstream");
+  write("package.json", JSON.stringify({ devDependencies: { chai: "1" } }));
+  write("package-lock.json", lock({ chai: "1" }));
+  commit("chore: packages");
+  git("checkout", "-q", "-B", "work");
+  const problems = () => checkSubmission({ cwd, name: "Zulu", base: "upstream" });
+  const badges = { "@inkdex/extension-badges": "^1.0.0" };
+  write("src/Zulu/pbconfig.ts", 'export default { version: "1.0.0-alpha.5" };\n');
+  write("package.json", JSON.stringify({ devDependencies: { ...badges, chai: "1" } }));
+  write(
+    "package-lock.json",
+    lock({ ...badges, chai: "1" }, { "node_modules/@inkdex/extension-badges": { version: "1" } }),
+  );
+  commit("feat(Zulu): Add badges");
+  assert.deepEqual(problems(), []);
+  write("package.json", JSON.stringify({ devDependencies: { ...badges, chai: "2" } }));
+  commit("fix(Zulu): Change another package");
+  assert.ok(problems().some((problem) => problem.includes("package.json")));
+});
