@@ -2,10 +2,14 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type CookieStorageInterceptor } from "@paperback/types";
+import { CloudflareError, type CookieStorageInterceptor } from "@paperback/types";
 import * as cheerio from "cheerio";
 
-import { DOMAIN, type PagesData } from "../models";
+import { DOMAIN, type ChapterPageEdge } from "../models";
+
+interface Payload {
+  chapterPages?: { edges: ChapterPageEdge[] } | null;
+}
 
 // Match the parser pin, not its current iframe-realm implementation.
 const parsePinnedParserKey = ($: cheerio.CheerioAPI): string | undefined => {
@@ -28,7 +32,11 @@ const parsePinnedParserKey = ($: cheerio.CheerioAPI): string | undefined => {
   return key.length > 0 ? key : undefined;
 };
 
-const buildBootstrap = (pinnedKey: string | undefined): string => {
+const buildBootstrap = (
+  chapterPath: string,
+  pinnedKey: string | undefined,
+  isPageLoaded: boolean,
+): string => {
   // Claiming the key first makes the page's own defineProperty throw, which its try/catch
   // swallows. Both flags have to stay false for that to happen.
   const pin =
@@ -43,6 +51,22 @@ const buildBootstrap = (pinnedKey: string | undefined): string => {
         enumerable: false,
       });
     } catch (e) {}`;
+
+  // Writing the page into this one keeps everything above in place.
+  const load = isPageLoaded
+    ? ""
+    : `
+    fetch(location.href)
+      .then(function (response) {
+        if (!response.ok) throw new Error(response.status);
+        return response.text();
+      })
+      .then(function (html) {
+        document.open();
+        document.write(html);
+        document.close();
+      })
+      .catch(function () { finish(""); });`;
 
   return `
   (function () {
@@ -77,7 +101,44 @@ const buildBootstrap = (pinnedKey: string | undefined): string => {
         return parsed;
       });
     };
-    setTimeout(function () { finish(""); }, 25000);
+    // The page also takes a clean JSON.parse from a new iframe as it boots, and keeps ours without one.
+    // Later frames, such as the human check, are left alone.
+    ["createElement", "createElementNS"].forEach(function (name) {
+      var create = Document.prototype[name];
+      Document.prototype[name] = function () {
+        var element = create.apply(this, arguments);
+        if (document.readyState === "loading" && /^iframe$/i.test(element.tagName)) {
+          Object.defineProperty(element, "contentWindow", { value: null });
+        }
+        return element;
+      };
+    });
+    // The chapter only opens from inside the site, whose router handles clicks from this point on.
+    var listen = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (type) {
+      if (type === "click" && this === document.documentElement) {
+        EventTarget.prototype.addEventListener = listen;
+        setTimeout(function () {
+          var link = document.createElement("a");
+          link.href = ${JSON.stringify(chapterPath)};
+          document.body.append(link);
+          link.click();
+        }, 50);
+      }
+      return listen.apply(this, arguments);
+    };
+    // The site can take 20 seconds to answer. Its human check usually passes by itself, and its time
+    // does not count.
+    var waited = 0;
+    var checked = 0;
+    setInterval(function () {
+      if (document.querySelector(".captcha-overlay--visible")) checked++;
+      else {
+        waited++;
+        checked = 0;
+      }
+      if (waited >= 45 || checked >= 20) finish("");
+    }, 1000);${load}
   })();
 `;
 };
@@ -86,40 +147,34 @@ export async function pageListViaWebView(
   mangaId: string,
   chapterNum: string,
   cookieInterceptor: CookieStorageInterceptor,
-): Promise<PagesData | undefined> {
-  const readerUrl = `${DOMAIN}/manga/${mangaId}/chapter-${chapterNum}-sub`;
+): Promise<ChapterPageEdge[]> {
+  // Cloudflare keeps a copy of this page, so it loads while the site's server does not answer.
+  const entryUrl = `${DOMAIN}/manga`;
   const cookies = cookieInterceptor.cookiesForUrl(`${DOMAIN}/`);
   const userAgent = await Application.getDefaultUserAgent();
 
-  const [, buffer] = await Application.scheduleRequest({ url: readerUrl, method: "GET" });
-  const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
-  $("head").prepend(`<script>${buildBootstrap(parsePinnedParserKey($))}</script>`);
+  let html: string | undefined;
+  try {
+    const [response, buffer] = await Application.scheduleRequest({ url: entryUrl, method: "GET" });
+    if (response.status < 400) html = Application.arrayBufferToUTF8String(buffer);
+  } catch (error) {
+    if (error instanceof CloudflareError) throw error;
+  }
+  // Without the page, the web view tries to load it itself.
+  const $ = cheerio.load(html ?? "");
+  const chapterPath = `/manga/${mangaId}/chapter-${chapterNum}-sub`;
+  const bootstrap = buildBootstrap(chapterPath, parsePinnedParserKey($), html != undefined);
+  $("head").prepend(`<script>${bootstrap}</script>`);
 
   const raw = await Application.executeInWebView({
-    source: { html: $.html(), baseUrl: readerUrl, loadCSS: false, loadImages: false, userAgent },
+    source: { html: $.html(), baseUrl: entryUrl, loadCSS: false, loadImages: false, userAgent },
     inject: `return window.__allMangaResult__`,
     storage: { cookies },
   });
 
-  if (typeof raw.result !== "string" || raw.result.length === 0) {
-    return undefined;
-  }
+  if (typeof raw.result !== "string" || raw.result.length === 0) return [];
 
-  return parseWebViewPayload(raw.result);
-}
-
-// chapterPages may be top-level or nested under a GraphQL `data` envelope.
-function parseWebViewPayload(payload: string): PagesData | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(payload);
-  } catch {
-    return undefined;
-  }
-
-  const root = parsed as { chapterPages?: unknown; data?: { chapterPages?: unknown } };
-  const chapterPages = root.chapterPages ?? root.data?.chapterPages;
-  if (!chapterPages) return undefined;
-
-  return { chapterPages: chapterPages as PagesData["chapterPages"] };
+  // chapterPages may be top-level or nested under a GraphQL `data` envelope.
+  const root = JSON.parse(raw.result) as Payload & { data?: Payload };
+  return (root.chapterPages ?? root.data?.chapterPages)?.edges ?? [];
 }
