@@ -14,7 +14,7 @@ export default {
   name: "NovelArchive",
   description:
     "Extension that pulls content from novelarchive.st. It archives novels from many translation sites, so it has both official and machine translations (MTL). Turn on Hide MTL in the settings to hide the MTL.",
-  version: "1.0.0-alpha.68",
+  version: "1.0.0-alpha.69",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.EVERYONE,

@@ -11,7 +11,7 @@ import {
 } from "@paperback/types";
 import * as cheerio from "cheerio";
 
-import { getDefaultGenres, getHideAdultNovels, getHideMtl } from "./forms";
+import { getDefaultGenres, getHideAdultNovels, getHideMtl } from "./forms/settings";
 import {
   ADULT_GENRES,
   DOMAIN,

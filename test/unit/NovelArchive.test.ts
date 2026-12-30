@@ -47,8 +47,9 @@ Object.defineProperty(globalThis, "Application", {
 });
 
 // The network module reads stored cookies as soon as it loads
-const { getHideAdultNovels, SearchForm, setDefaultGenres, setHideAdultNovels, setHideMtl } =
-  await import("../../src/NovelArchive/forms");
+const { SearchForm } = await import("../../src/NovelArchive/forms/search");
+const { getHideAdultNovels, setDefaultGenres, setHideAdultNovels, setHideMtl } =
+  await import("../../src/NovelArchive/forms/settings");
 const { NovelArchive } = await import("../../src/NovelArchive/main");
 const { makeRequest } = await import("../../src/NovelArchive/network");
 const {

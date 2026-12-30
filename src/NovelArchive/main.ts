@@ -22,14 +22,8 @@ import {
   type SourceManga,
 } from "@paperback/types";
 
-import {
-  getDefaultGenres,
-  getDefaultSearch,
-  getHideAdultNovels,
-  getHideMtl,
-  SearchForm,
-  SettingsForm,
-} from "./forms";
+import { getDefaultSearch, SearchForm } from "./forms/search";
+import { getDefaultGenres, getHideAdultNovels, getHideMtl, SettingsForm } from "./forms/settings";
 import {
   ADULT_GENRES,
   API_URL,
