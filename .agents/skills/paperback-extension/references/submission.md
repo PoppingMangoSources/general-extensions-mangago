@@ -29,7 +29,8 @@ It creates a worktree on `upstream/0.9/stable`, copies only `src/<Name>/` and
 `src/tests/<Name>.ts` from `--from` (default `HEAD`), sets the version (a new source
 `1.0.0`, an upstream one the next after upstream's; `--version` overrides it), adds the README entry in alphabetical
 order, then runs upstream's own `npm ci` and `conformance`, our source rules with `--submission`, the live tests
-through `check-tests.mjs`, and `check-submission.mjs`. The branch is `feature/<name>` for a new
+through `check-tests.mjs`, and `check-submission.mjs`. `--site-blocked` goes on when Cloudflare alone stopped the live tests; the PR then has
+to say so. The branch is `feature/<name>` for a new
 source and `fix/<name>-<topic>` for an upstream one (inkdex's own is `fix/mangafire-ratelimit-2`), made only when the person is ready to submit. It
 commits as Popmango Extensions, unsigned: never
 a `Co-Authored-By`, session link or "Generated with" line in the commit or the PR text. It pushes

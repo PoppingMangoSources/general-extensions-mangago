@@ -4,6 +4,9 @@
   "description": "Paperback extensions for websites with unique, non-generic themes. Maintained by Inkdex.",
   "type": "module",
   "scripts": {
+    "compare": "node scripts/compare-source.mjs",
+    "preview": "node scripts/preview-source.mjs",
+    "check:rules": "node scripts/check-rule-tests.mjs",
     "tsc": "tsc",
     "lint": "oxlint --type-aware --fix --ignore-pattern 'bundles/**'",
     "lint:check": "oxlint --type-aware --deny-warnings --ignore-pattern 'bundles/**'",

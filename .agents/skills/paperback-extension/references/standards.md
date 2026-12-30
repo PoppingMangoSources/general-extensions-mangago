@@ -28,7 +28,7 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
   `PunkRecords` "to match naming guidelines" (#186), and all 22 merged names have no space. **[check,
   note]** The guide now says "exactly the name used on the website" and the template is
   `Content Template`, so a reviewer may ask for the space; the owner's call is one word until then.
-- The icon is the site's logo, a square PNG at `static/icon.png`, with no padding
+- The icon is the site's logo, a square PNG at `static/icon.png`, readable on light and dark, with no padding
   around it (celarye, #309). **[guide] [check]**
 - `description`: `Extension that pulls content from <domain>.`, in the site's language (#156
   asked for French on a French site). It is the one text a reader sees before installing, so

@@ -38,6 +38,12 @@ developer. Everything else cites its evidence in the skill.
 - The directory name under `src/` is the installed source id (the bundler writes it into
   `info.json`). Never rename one, and never change saved manga or chapter ids, without a migration
   decision.
+- A rewrite or cleanup drops nothing the reader sees unless inkdex's guide requires it.
+  `npm run compare -- <Name> <ref before the change>` runs both versions on the same responses and
+  prints every difference in the rows, cards, details, chapters, text, forms and sorts. Restore
+  each one or name its reason to the person, and port the old unit tests instead of deleting them.
+- Number each thing the person asked for and name the code, test or output that shows it. A row
+  order or layout they chose gets a unit test, so a later change cannot undo it.
 - Keep a fix inside its source. `src/utils/` is only for code several sources share.
 - Never commit cookies, tokens, captured account data, `bundles/` or `node_modules/`.
 - `scripts/`, `.github/`, `.husky/`, `package.json` and the lockfile change only when that work
@@ -185,6 +191,7 @@ npm run test:unit                         # offline parser/crypto tests in test/
 npm run check:docs                        # AGENTS/CLAUDE and skill copies identical
 npm run check:commits                     # unpushed commits: Popmango identity, unsigned, no co-author
 npm test -- <Name> && npm run test:check -- <Name>   # live default tests and their real result
+npm run preview -- <Name>                 # live covers, details and pages as one image to look at
 npm run bundle && npm run check:bundle    # bundle and verify the published layout
 scripts/review-source.sh <Name>           # all of the above for one source; records a review stamp
 node scripts/upstream-usage.mjs <Name>    # how merged inkdex sources do what this source does
