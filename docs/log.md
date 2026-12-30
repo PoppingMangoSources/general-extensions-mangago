@@ -116,3 +116,6 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: NovelArchive (alpha.66) hides adult novels by default with a switch per search, keeps hidden genres when a genre is tapped, opens pasted links whatever is hidden, lists chapters that have no name yet, and rejects copies that only say they weren't found.
 - 2026-12-30: NovelArchive (alpha.67) shows related novels under the description, and chapters, views and dates on the title page.
 - 2026-12-30: The source rules cover more of inkdex's guide (capabilities, rate limiter, file roles, classes, settings, descriptions) and no longer reject a space in `name` or `pt-BR`; `check:rules` also tests the guide's rules, and the guides follow the AI policy that lets a tool draft commit messages.
+- 2026-12-30: `0.9/test` became the default branch. Workflows that call a site use FlareSolverr, the
+  scheduled tests run daily, Registry Management is limited to inkdex, and `platform.md` is checked
+  against the installed SDK.

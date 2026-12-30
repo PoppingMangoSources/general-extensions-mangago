@@ -250,7 +250,7 @@ would settle it. In Claude Code the Stop hook enforces the review stamp.
   `0.9/stable` into a submission branch; rebase, and answer reviews with new commits.
 - Work lands directly on `0.9/test` (and on `0.9/stable` for agent docs and tooling). Make no
   other branch unless asked: a branch is made only for an inkdex PR, when the person is ready.
-- `0.9/test` is the working branch and what the repository page serves. `0.9/stable` mirrors
+- `0.9/test` is the default and working branch and what the repository page serves. `0.9/stable` mirrors
   inkdex's `0.9/stable` plus our README, theme, agent guides, skills, docs and scripts; update it
   from upstream only with `scripts/sync-upstream.sh`, which keeps those files.
 - Never open, comment on or review a pull request or issue in an inkdex repository (their AGENTS.md).

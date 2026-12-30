@@ -35,6 +35,9 @@ jobs:
           path: submission
           fetch-depth: 0
           persist-credentials: false
+      # Solves a site's Cloudflare challenge, as inkdex's own test workflow does.
+      - name: Run FlareSolverr
+        run: docker run -d --name=flaresolverr -p 127.0.0.1:8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
       - name: Setup Node.js Environment
         uses: actions/setup-node@v6
         with:
@@ -77,7 +80,7 @@ jobs:
         continue-on-error: true
         working-directory: submission
         run: |
-          npm test --silent -- "$NAME" > /dev/null || true
+          npm test --silent -- "$NAME" --flaresolverr http://127.0.0.1:8191/v1 > /dev/null || true
           node ../tooling/scripts/check-tests.mjs "$NAME"
         env:
           NAME: ${{ steps.source.outputs.name }}

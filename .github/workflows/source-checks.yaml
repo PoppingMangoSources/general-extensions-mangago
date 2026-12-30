@@ -41,6 +41,9 @@ jobs:
           fi
           git cat-file -e "$base^{commit}"
           echo "base=$base" >> "$GITHUB_OUTPUT"
+      # Solves a site's Cloudflare challenge, as inkdex's own test workflow does.
+      - name: Run FlareSolverr
+        run: docker run -d --name=flaresolverr -p 127.0.0.1:8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
       # A report, not a gate: the tests call the live site, so a red step can be the site.
       - name: Live Tests For Changed Sources
         continue-on-error: true
@@ -49,7 +52,7 @@ jobs:
         run: |
           names=$(node --input-type=module -e "import { changedSources } from './scripts/check-sources.mjs'; console.log(changedSources(process.cwd(), process.env.BASE_SHA).join(' '))")
           [ -n "$names" ] || { echo "No source changed."; exit 0; }
-          for name in $names; do npm test --silent -- "$name" > /dev/null || true; node scripts/check-tests.mjs "$name" || failed=1; done
+          for name in $names; do npm test --silent -- "$name" --flaresolverr http://127.0.0.1:8191/v1 > /dev/null || true; node scripts/check-tests.mjs "$name" || failed=1; done
           [ -z "${failed:-}" ] || { echo "::warning::Live tests failed; read whether it is the site or the source."; exit 1; }
       - name: Backlog Summary
         if: always()

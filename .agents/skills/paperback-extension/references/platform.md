@@ -187,6 +187,9 @@ template run through oxfmt with an eslint header; regenerate it when the templat
 
 ## Capabilities [src]
 
+`scripts/tests/platform.test.mjs` fails when the installed `@paperback/types` has a capability,
+Discover section, `MangaInfo` field or form row this file does not name.
+
 | `SourceIntents`                | Required                                                                                                    | Optional                                                    |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | always                         | `initialise`, `getMangaDetails`                                                                             |                                                             |
@@ -206,9 +209,7 @@ return `{ changeId, reason }` for the ones that failed and throw only when none 
 `move` into one takes it out of the others. `getManagedLibraryCollections`,
 `commitManagedCollectionChanges`, `getSourceMangaInManagedCollection`, `PartialLibraryItem`,
 `LibraryItemSourceLinkProposal` and `ManagedCollectionChangeset` are gone **[check]**.
-`0.9/test` runs alpha.95; `0.9/stable` stays on alpha.92 because inkdex's MangaDex
-(`implementations/managed-collection/`) still implements the old three methods and fails `tsc`
-on alpha.93+. Move stable once inkdex migrates MangaDex; never patch their source on our stable.
+Both of our branches and inkdex's `0.9/stable` run alpha.95 (inkdex migrated MangaDex in `c6dc88b`).
 
 `capabilities` is an array (niclim on #230). The app's sort control has no direction toggle, so a
 site with field and direction lists each combination as one option.
