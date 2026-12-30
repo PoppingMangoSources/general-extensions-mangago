@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { Chapter, Request } from "@paperback/types";
+import { CloudflareError, type Chapter, type Request } from "@paperback/types";
 
 import { AllMangaAdvancedSearchForm } from "../../src/AllManga/forms/search";
 import { AllMangaSettingsForm } from "../../src/AllManga/forms/settings";
@@ -43,7 +43,12 @@ const answerWith = (answers: unknown[], webViewResult = "") => {
       scheduleRequest: async (request: Request) => {
         requests.push(request);
         const answer = answers[requests.length - 1] ?? answers.at(-1);
-        return [{ status: 200 }, typeof answer === "string" ? answer : JSON.stringify(answer)];
+        if (answer instanceof Error) throw answer;
+        if (typeof answer === "number") return [{ status: answer, headers: {} }, "error page"];
+        return [
+          { status: 200, headers: {} },
+          typeof answer === "string" ? answer : JSON.stringify(answer),
+        ];
       },
       sleep: async (seconds: number) => {
         sleeps.push(seconds);
@@ -98,6 +103,27 @@ void test("a human check is left to the site's own page, entered where Cloudflar
   assert.equal(webViews[0]?.source.baseUrl, "https://mkissa.to/manga");
   assert.match(webViews[0]?.source.html ?? "", /"\/manga\/gyybhSytWofr4wyGp\/chapter-353-sub"/);
   assert.match(webViews[0]?.source.html ?? "", /defineProperty\(window, "__pin"/);
+  assert.doesNotMatch(webViews[0]?.source.html ?? "", /fetch\(location\.href\)/);
+});
+
+void test("the web view loads the site's page itself when the request for it fails", async () => {
+  for (const failed of [522, new Error("The request timed out.")]) {
+    const { webViews } = answerWith(
+      [failure("NEED_CAPTCHA"), failed],
+      JSON.stringify({ chapterPages: { edges: [own] } }),
+    );
+    assert.deepEqual(await pagesOf(), [pageUrl]);
+    assert.equal(webViews[0]?.source.baseUrl, "https://mkissa.to/manga");
+    assert.match(webViews[0]?.source.html ?? "", /fetch\(location\.href\)/);
+    assert.doesNotMatch(webViews[0]?.source.html ?? "", /error page/);
+  }
+});
+
+void test("a Cloudflare challenge on the site's page is left to the app", async () => {
+  const challenge = new CloudflareError({ url: "https://mkissa.to/manga", method: "GET" });
+  const { webViews } = answerWith([failure("NEED_CAPTCHA"), challenge]);
+  await assert.rejects(AllManga.getChapterDetails(chapter), (error) => error === challenge);
+  assert.equal(webViews.length, 0);
 });
 
 void test("a human check the page cannot pass ends in a readable error", async () => {
@@ -136,6 +162,10 @@ void test("the site's own server is chosen over mirrors, which are often dead", 
     `https://wp.youtube-anime.com/ytimgf.youtube-anime.com/${page}?w=800`,
   ]);
   assert.deepEqual(parsePageUrls([mirror], "original"), ["https://hot.example/1.png"]);
+  const signed = { streamerId: "weebcent", pictureUrls: ["https://hot.example/1.png?key=a"] };
+  assert.deepEqual(parsePageUrls([signed], "480"), [
+    "https://wp.youtube-anime.com/hot.example/1.png?key=a&w=480",
+  ]);
   assert.deepEqual(parsePageUrls([], "original"), []);
 });
 

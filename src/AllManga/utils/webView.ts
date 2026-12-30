@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type CookieStorageInterceptor } from "@paperback/types";
+import { CloudflareError, type CookieStorageInterceptor } from "@paperback/types";
 import * as cheerio from "cheerio";
 
 import { DOMAIN, type ChapterPageEdge } from "../models";
@@ -31,7 +32,11 @@ const parsePinnedParserKey = ($: cheerio.CheerioAPI): string | undefined => {
   return key.length > 0 ? key : undefined;
 };
 
-const buildBootstrap = (chapterPath: string, pinnedKey: string | undefined): string => {
+const buildBootstrap = (
+  chapterPath: string,
+  pinnedKey: string | undefined,
+  isPageLoaded: boolean,
+): string => {
   // Claiming the key first makes the page's own defineProperty throw, which its try/catch
   // swallows. Both flags have to stay false for that to happen.
   const pin =
@@ -46,6 +51,22 @@ const buildBootstrap = (chapterPath: string, pinnedKey: string | undefined): str
         enumerable: false,
       });
     } catch (e) {}`;
+
+  // Writing the page into this one keeps everything above in place.
+  const load = isPageLoaded
+    ? ""
+    : `
+    fetch(location.href)
+      .then(function (response) {
+        if (!response.ok) throw new Error(response.status);
+        return response.text();
+      })
+      .then(function (html) {
+        document.open();
+        document.write(html);
+        document.close();
+      })
+      .catch(function () { finish(""); });`;
 
   return `
   (function () {
@@ -80,6 +101,18 @@ const buildBootstrap = (chapterPath: string, pinnedKey: string | undefined): str
         return parsed;
       });
     };
+    // The page also takes a clean JSON.parse from a new iframe as it boots, and keeps ours without one.
+    // Later frames, such as the human check, are left alone.
+    ["createElement", "createElementNS"].forEach(function (name) {
+      var create = Document.prototype[name];
+      Document.prototype[name] = function () {
+        var element = create.apply(this, arguments);
+        if (document.readyState === "loading" && /^iframe$/i.test(element.tagName)) {
+          Object.defineProperty(element, "contentWindow", { value: null });
+        }
+        return element;
+      };
+    });
     // The chapter only opens from inside the site, whose router handles clicks from this point on.
     var listen = EventTarget.prototype.addEventListener;
     EventTarget.prototype.addEventListener = function (type) {
@@ -94,7 +127,18 @@ const buildBootstrap = (chapterPath: string, pinnedKey: string | undefined): str
       }
       return listen.apply(this, arguments);
     };
-    setTimeout(function () { finish(""); }, 25000);
+    // The site can take 20 seconds to answer. Its human check usually passes by itself, and its time
+    // does not count.
+    var waited = 0;
+    var checked = 0;
+    setInterval(function () {
+      if (document.querySelector(".captcha-overlay--visible")) checked++;
+      else {
+        waited++;
+        checked = 0;
+      }
+      if (waited >= 45 || checked >= 20) finish("");
+    }, 1000);${load}
   })();
 `;
 };
@@ -109,10 +153,18 @@ export async function pageListViaWebView(
   const cookies = cookieInterceptor.cookiesForUrl(`${DOMAIN}/`);
   const userAgent = await Application.getDefaultUserAgent();
 
-  const [, buffer] = await Application.scheduleRequest({ url: entryUrl, method: "GET" });
-  const $ = cheerio.load(Application.arrayBufferToUTF8String(buffer));
+  let html: string | undefined;
+  try {
+    const [response, buffer] = await Application.scheduleRequest({ url: entryUrl, method: "GET" });
+    if (response.status < 400) html = Application.arrayBufferToUTF8String(buffer);
+  } catch (error) {
+    if (error instanceof CloudflareError) throw error;
+  }
+  // Without the page, the web view tries to load it itself.
+  const $ = cheerio.load(html ?? "");
   const chapterPath = `/manga/${mangaId}/chapter-${chapterNum}-sub`;
-  $("head").prepend(`<script>${buildBootstrap(chapterPath, parsePinnedParserKey($))}</script>`);
+  const bootstrap = buildBootstrap(chapterPath, parsePinnedParserKey($), html != undefined);
+  $("head").prepend(`<script>${bootstrap}</script>`);
 
   const raw = await Application.executeInWebView({
     source: { html: $.html(), baseUrl: entryUrl, loadCSS: false, loadImages: false, userAgent },

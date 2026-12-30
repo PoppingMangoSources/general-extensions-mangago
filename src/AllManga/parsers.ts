@@ -1,5 +1,6 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ContentRating, type Chapter, type SourceManga, type Tag } from "@paperback/types";
 
@@ -89,7 +90,7 @@ function applyImageQuality(url: string, quality: string): string {
   if (quality === "original") return url;
   const match = url.match(/^https?:\/\/([^#]+)/);
   if (!match) return url;
-  return `${IMAGE_CDN}/${match[1]}?w=${quality}`;
+  return `${IMAGE_CDN}/${match[1]}${match[1]!.includes("?") ? "&" : "?"}w=${quality}`;
 }
 
 export function parseMangaDetails(mangaId: string, detail: MangaDetail): SourceManga {
@@ -192,7 +193,7 @@ export function parsePageUrls(edges: ChapterPageEdge[], quality: string): string
       });
       return hasAbsolute || e.pictureUrlHead != null;
     }) ??
-    edges[0];
+    edges[0]!;
 
   const server = edge.pictureUrlHead;
   const imageDomain = server
