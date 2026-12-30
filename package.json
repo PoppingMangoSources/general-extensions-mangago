@@ -31,6 +31,7 @@
     "hooks": "node scripts/setup-git.mjs"
   },
   "devDependencies": {
+    "@inkdex/extension-badges": "^1.0.0",
     "@paperback/toolchain": "^1.0.0-alpha.95",
     "@paperback/types": "^1.0.0-alpha.95",
     "@types/chai": "^5.2.3",

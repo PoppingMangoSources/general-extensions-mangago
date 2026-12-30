@@ -2,12 +2,19 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  ContentFormatBadge,
+  ContentReleaseSpeedBadge,
+  ContentSourceBadge,
+  ContentTranslationBadge,
+} from "@inkdex/extension-badges";
 import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/types";
 
 export default {
   name: "NovelArchive",
-  description: "Extension that pulls content from novelarchive.st.",
-  version: "1.0.0-alpha.67",
+  description:
+    "Extension that pulls content from novelarchive.st. It archives novels from many translation sites, so it has both official and machine translations (MTL). Turn on Hide MTL in the settings to hide the MTL.",
+  version: "1.0.0-alpha.68",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.EVERYONE,
@@ -18,7 +25,14 @@ export default {
     SourceIntents.SEARCH_RESULT_PROVIDING,
     SourceIntents.SETTINGS_FORM_PROVIDING,
   ],
-  badges: [],
+  badges: [
+    ContentFormatBadge.Novel,
+    ContentFormatBadge.LightNovel,
+    ContentFormatBadge.WebNovel,
+    ContentReleaseSpeedBadge.Fast,
+    ContentSourceBadge.Aggregator,
+    ContentTranslationBadge.Good,
+  ],
   developers: [
     {
       name: "Popmango",

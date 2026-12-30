@@ -8,7 +8,7 @@ sources:
   - code: test/unit/NovelArchive.test.ts
   - ext: https://novelarchive.st
   - ext: https://github.com/inkdex/general-extensions/pull/257
-verified_at: pending
+verified_at: 0228f31e
 ---
 
 # NovelArchive
@@ -134,9 +134,13 @@ Left out on purpose: `latest_release` (often "2 months ago", which a saved title
 (comments and likes per chapter, which the app has no place for), `editor_note` (empty on all 291 novels seen),
 and `ai_generated`, a filter the server echoes but the site never sends, so its values are unknown.
 
+Alpha.68 adds inkdex's badges, all the owner's choice: Novel, Light Novel, Web Novel, Fast, Aggregator and Good
+translations. The description says that official and machine translations are mixed and names Hide MTL, because it
+is what a reader sees before installing. Hide MTL knows a novel only by MTL in its title.
+
 ## Verification
 
-Offline, alpha.67: types, lint, format, the source rules and 24 unit tests covering related novels, title page details, subtitles, status, home
+Offline, alpha.68: types, lint, format, the source rules and 24 unit tests covering related novels, title page details, subtitles, status, home
 cards, Hide MTL, ids, mirror order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
 and the security placeholder.
 
@@ -151,3 +155,7 @@ too) and anything on a device.
 
 Since types alpha.95 the app shows `additionalInfo` to readers on the title page, sorted by label. `Ratings` is
 the number of ratings; the rating itself has its own field.
+
+On 2026-12-30 GitHub's runners met the Cloudflare challenge too, and FlareSolverr timed out on it, so CI cannot
+run the live tests. Read through a hosted fetcher, `/related` answered 200 with `type: related` and 12 novels
+for a popular novel and for one with 22 views, and that novel's live details parsed correctly.
