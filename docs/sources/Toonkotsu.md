@@ -101,20 +101,23 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 - `/api/page/{chapter}/data/{index}` on the image host. A tall page is an SVG of base64 slices
   plus `<use>` copies shifted into the gaps; the copies are drawn first.
-- `stitchSlices` uses the app's `Image` and `HTMLCanvasElement` as merged Mangago does: only the
-  five-argument `drawImage` at the origin is relied on, and pixel buffers are bottom row first.
+- `drawTallPage` paints the slices on a canvas inside `executeInWebView` and returns one JPEG, as our
+  Mana source does. The script runs in the WebView, so it uses the browser's own DOM and canvas, and
+  nothing outside its string is in scope. Pages open one WebView at a time.
 
-> ⚠️ A chapter can be all tall pages: Overgeared 150 from Tappytoon has 136, and both sampled were
-> SVG (live, 2026-12-30). The site's reader gives 109 of them a ratio of 0.533111, which fits
-> 1280 x 2401, so one uncompressed copy is about 12 MB. Until alpha.41 every page the reader
-> asked for was drawn at once, with all its slices kept decoded and a canvas for each `<use>`
-> copy, and reading two chapters quickly closed the app. The interceptor now draws one page at a
-> time and one slice at a time, reads each slice once, and copies a `<use>` only into rows no
-> slice covers. `test/unit/ToonkotsuPages.test.ts` fails on the old code. The crash itself was
-> never reproduced here, only on readers' phones, so the fix still needs a phone.
+> ⚠️ Never draw these pages with the app's own `Image` and `HTMLCanvasElement`. In Overgeared 349 from
+> Qi Manga, 11 of 23 pages are about 18 times taller than wide (ratio 0.05625, live 2026-12-30), so at
+> 900 wide one uncompressed copy is about 58 MB, and that path needs several copies of a page. Until
+> alpha.41 the app closed when chapters were read quickly; alpha.41 drew one page at a time and still
+> closed. A reader's log ends mid-chapter with no JavaScript error, which fits iOS closing the app for
+> memory, and iOS keeps no crash log the app can show. A WebView runs in its own process. Not yet
+> confirmed on a phone.
 
-- Mana draws these pages in one WebView it keeps open and Aidoku on a native canvas, one slice at a
-  time. `executeInWebView` opens a new WebView each call, so it was not used here.
+- Mangago and the removed Comix are the only inkdex sources that drew with the app's canvas, and
+  only pages of ordinary size. The 0.9 types export `PBCanvas`, but nothing creates one outside the
+  0.8 compat layer.
+- The site also serves `/data-saver/{index}`. A tall page is an SVG there too (live, 2026-12-30), so
+  it does not avoid the drawing.
 - A VPN user reported that Paperback could not resolve the signed CDN hostname for any page
   while the website still worked. The site reader adds `?r={attempt}` when retrying a page.
   Since Paperback handles downloads after the source returns the URLs, alpha.38 checks the

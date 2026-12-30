@@ -1,71 +1,42 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 Inkdex */
 
-export interface Slice {
-  id: string;
-  href: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  copies: number[];
-}
+import { BASE_URL } from "./models";
 
-const attribute = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
-
-const number = (tag: string, name: string) => Number(attribute(tag, name)) || 0;
-
-const tags = (svg: string, name: string) =>
-  [...svg.matchAll(new RegExp(`<${name}\\s[^>]*>`, "g"))].map(([tag]) => tag);
-
-// Each slice has shifted copies, listed by where they start, that only show in the gaps between
-// slices.
-export const parseSlices = (svg: string) => {
-  const page = tags(svg, "svg")[0];
-  if (!page) throw new Error("Toonkotsu sent a page that could not be read.");
-  const href = (tag: string) => attribute(tag, "href") ?? attribute(tag, "xlink:href") ?? "";
-  const copies = tags(svg, "use").map((tag) => ({ id: href(tag), shift: number(tag, "y") }));
-  const slices: Slice[] = tags(svg, "image").map((tag) => {
-    const id = attribute(tag, "id") ?? "";
-    const y = number(tag, "y");
-    return {
-      id,
-      href: href(tag),
-      x: number(tag, "x"),
-      y,
-      width: number(tag, "width"),
-      height: number(tag, "height"),
-      copies: copies.filter((copy) => copy.id === `#${id}`).map(({ shift }) => y + shift),
-    };
-  });
-  return { width: number(page, "width"), height: number(page, "height"), slices };
-};
-
-const loadImage = (src: string): Promise<HTMLImageElement> =>
-  new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Toonkotsu sent a page slice that could not be read."));
-    image.src = src;
-    if (image.complete && image.naturalWidth > 0) resolve(image);
-  });
-
-const createCanvas = (width: number, height: number) => {
-  const canvas = new HTMLCanvasElement();
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("This version of Paperback cannot draw Toonkotsu's tall pages.");
-  return { canvas, context };
-};
-
-// Only the pixels leave, so a slice's image and canvas are let go before the next is read.
-const readPixels = async ({ href, width, height }: Slice): Promise<Uint8ClampedArray> => {
-  const image = await loadImage(href);
-  const { context } = createCanvas(width, height);
-  context.drawImage(image, 0, 0, width, height);
-  return context.getImageData(0, 0, width, height).data;
-};
+// Paints a tall page's slices in the SVG's order. Each slice has shifted copies, listed before it,
+// that only show in the gaps between slices.
+const drawScript = (svg: string) => `
+  return (async () => {
+    const page = new DOMParser().parseFromString(${JSON.stringify(svg)}, "image/svg+xml");
+    const number = (element, name) => Number(element.getAttribute(name)) || 0;
+    const href = (element) =>
+      element.getAttribute("href") ?? element.getAttribute("xlink:href") ?? "";
+    const canvas = document.createElement("canvas");
+    canvas.width = number(page.documentElement, "width");
+    canvas.height = number(page.documentElement, "height");
+    const context = canvas.getContext("2d");
+    const slices = new Map();
+    for (const element of page.querySelectorAll("image")) {
+      const image = new Image();
+      image.src = href(element);
+      await image.decode();
+      slices.set(element.id, { element, image });
+    }
+    for (const element of page.querySelectorAll("use, image")) {
+      const isCopy = element.tagName === "use";
+      const slice = slices.get(isCopy ? href(element).slice(1) : element.id);
+      if (!slice) continue;
+      context.drawImage(
+        slice.image,
+        number(slice.element, "x"),
+        number(slice.element, "y") + (isCopy ? number(element, "y") : 0),
+        number(slice.element, "width"),
+        number(slice.element, "height"),
+      );
+    }
+    return canvas.toDataURL("image/jpeg", 0.92);
+  })().catch(() => "");
+`;
 
 const base64ToArrayBuffer = (value: string): ArrayBuffer => {
   const decoded = Application.base64Decode(value);
@@ -75,34 +46,20 @@ const base64ToArrayBuffer = (value: string): ArrayBuffer => {
   return bytes.buffer;
 };
 
-// The app's canvas only reliably draws a whole image at the origin, and keeps pixels bottom row
-// first, so each slice is drawn alone and its rows are copied into the page by hand.
-export const stitchSlices = async (svg: string): Promise<ArrayBuffer> => {
-  const { width, height, slices } = parseSlices(svg);
-  const stride = width * 4;
-  const pixels = new Uint8ClampedArray(stride * height);
-  for (const slice of slices) {
-    const drawn = await readPixels(slice);
-    const columns = Math.max(0, Math.min(slice.width, width - slice.x)) * 4;
-    const covered = (row: number) =>
-      slices.some(
-        ({ x, y, width: across, height: down }) =>
-          row >= y && row < y + down && x <= slice.x && x + across >= slice.x + slice.width,
-      );
-    for (const top of [...slice.copies, slice.y]) {
-      for (let row = 0; row < slice.height; row++) {
-        const target = top + row;
-        if (target < 0 || target >= height || (top !== slice.y && covered(target))) continue;
-        const from = (slice.height - 1 - row) * slice.width * 4;
-        pixels.set(
-          drawn.subarray(from, from + columns),
-          (height - 1 - target) * stride + slice.x * 4,
-        );
-      }
-    }
-  }
-  const { canvas, context } = createCanvas(width, height);
-  context.putImageData(new ImageData(pixels, width, height), 0, 0);
-  const dataUrl = canvas.toDataURL("image/jpeg");
-  return base64ToArrayBuffer(dataUrl.slice(dataUrl.indexOf(",") + 1));
+// A page can be 18 times taller than wide. Drawn with the app's own canvas its pixels fill the
+// app's memory and iOS closes it; a WebView's memory is not the app's.
+export const drawTallPage = async (svg: string): Promise<ArrayBuffer> => {
+  const { result } = await Application.executeInWebView({
+    source: {
+      html: "<!DOCTYPE html><html><body></body></html>",
+      baseUrl: `${BASE_URL}/`,
+      loadCSS: false,
+      loadImages: true,
+    },
+    inject: drawScript(svg),
+    storage: { cookies: [] },
+  });
+  const [, image] = typeof result === "string" ? result.split(";base64,") : [];
+  if (!image) throw new Error("Toonkotsu sent a tall page that could not be drawn.");
+  return base64ToArrayBuffer(image);
 };

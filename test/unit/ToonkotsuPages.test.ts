@@ -3,151 +3,137 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { compileFunction } from "node:vm";
+
+import * as cheerio from "cheerio";
+import type { Element } from "domhandler";
 
 import { ToonkotsuInterceptor } from "../../src/Toonkotsu/network";
 
-// Stands in for the app's canvas, which keeps pixels bottom row first. An image's address is
-// `data:{color}`, and every pixel of row `n` from the top reads [color, n, 0, 255].
-const seen = { canvases: 0, open: 0, mostOpen: 0 };
+// Stands in for the app's WebView: runs the source's own script against a page whose canvas
+// records what is drawn. The app's own canvas is left out, so using it fails the test.
+type Draw = [image: string, x: number, y: number, width: number, height: number];
+const seen = { open: 0, mostOpen: 0, sizes: [] as number[][] };
 
-class FakeImage {
-  onload?: () => void;
-  onerror?: () => void;
-  complete = false;
-  naturalWidth = 0;
-  color = 0;
-  set src(value: string) {
-    this.color = Number(value.slice("data:".length));
-    seen.open += 1;
-    seen.mostOpen = Math.max(seen.mostOpen, seen.open);
-    setTimeout(() => {
-      seen.open -= 1;
-      if (this.color) this.onload?.();
-      else this.onerror?.();
-    }, 1);
-  }
-}
+const element = (node: Element) => ({
+  id: node.attribs["id"] ?? "",
+  tagName: node.name,
+  getAttribute: (name: string) => node.attribs[name] ?? null,
+});
 
-class FakeImageData {
-  data: Uint8ClampedArray<ArrayBuffer>;
-  constructor(data: Uint8ClampedArray<ArrayBuffer>) {
-    this.data = data;
+const runScript = async (script: string): Promise<unknown> => {
+  const draws: Draw[] = [];
+  class FakeParser {
+    parseFromString(svg: string) {
+      const $ = cheerio.load(svg, { xml: true });
+      return {
+        documentElement: element($("svg")[0] as Element),
+        querySelectorAll: (selector: string) =>
+          $(selector)
+            .toArray()
+            .map((node) => element(node as Element)),
+      };
+    }
   }
-}
-
-class FakeCanvas {
-  width = 0;
-  height = 0;
-  pixels = new Uint8ClampedArray();
-  constructor() {
-    seen.canvases += 1;
+  class FakeImage {
+    src = "";
+    decode() {
+      return this.src.includes("broken") ? Promise.reject(new Error("bad")) : Promise.resolve();
+    }
   }
-  getContext() {
-    return {
-      drawImage: (image: FakeImage, x: number, y: number, width: number, height: number) => {
-        assert.deepEqual([x, y, width, height], [0, 0, this.width, this.height]);
-        this.pixels = new Uint8ClampedArray(width * height * 4);
-        for (let row = 0; row < height; row++) {
-          for (let column = 0; column < width; column++) {
-            this.pixels.set([image.color, row, 0, 255], ((height - 1 - row) * width + column) * 4);
-          }
-        }
-      },
-      getImageData: () => ({ data: this.pixels }),
-      putImageData: (image: FakeImageData) => {
-        this.pixels = image.data;
-      },
-    };
-  }
-  toDataURL() {
-    return `data:image/jpeg;base64,${Buffer.from(this.pixels).toString("base64")}`;
-  }
-}
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      drawImage: (image: FakeImage, ...at: [number, number, number, number]) =>
+        draws.push([image.src, ...at]),
+    }),
+    toDataURL: () => {
+      seen.sizes.push([canvas.width, canvas.height]);
+      return `data:image/jpeg;base64,${Buffer.from(JSON.stringify(draws)).toString("base64")}`;
+    },
+  };
+  const run = compileFunction(script, ["DOMParser", "Image", "document"]) as (
+    ...scope: unknown[]
+  ) => Promise<unknown>;
+  return run(FakeParser, FakeImage, { createElement: () => canvas });
+};
 
 Object.assign(globalThis, {
-  Image: FakeImage,
-  ImageData: FakeImageData,
-  HTMLCanvasElement: FakeCanvas,
   Application: {
     arrayBufferToUTF8String: (data: ArrayBuffer) => Buffer.from(data).toString("utf8"),
     base64Decode: (value: string) => new Uint8Array(Buffer.from(value, "base64")).buffer,
+    executeInWebView: async ({ inject }: { inject: string }) => {
+      seen.open += 1;
+      seen.mostOpen = Math.max(seen.mostOpen, seen.open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      const result = await runScript(inject);
+      seen.open -= 1;
+      return { result, storage: { cookies: [] } };
+    },
   },
 });
 
 const interceptor = new ToonkotsuInterceptor("pages");
 
-const read = (data: ArrayBuffer) =>
-  interceptor.interceptResponse(
+const read = async (svg: string): Promise<Draw[]> => {
+  const drawn = await interceptor.interceptResponse(
     { url: "https://img.toonkotsu.com/api/page/a/data/0", method: "GET" },
     { mimeType: "image/svg+xml", headers: {} } as never,
-    data,
+    new TextEncoder().encode(svg).buffer as ArrayBuffer,
   );
-
-const page = (width: number, height: number, ...body: string[]) =>
-  new TextEncoder().encode(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${body.join("")}</svg>`,
-  ).buffer as ArrayBuffer;
-
-const slice = (id: string, y: number, height: number, color: number) =>
-  `<image id="${id}" x="0" y="${y}" width="2" height="${height}" href="data:${color}"/>`;
-
-/** The first column from the top, as [color, source row]. */
-const column = (data: ArrayBuffer, width: number) => {
-  const pixels = new Uint8Array(data);
-  const rows = pixels.length / (width * 4);
-  return Array.from({ length: rows }, (_, row) => {
-    const at = (rows - 1 - row) * width * 4;
-    return [pixels[at], pixels[at + 1]];
-  });
+  return JSON.parse(Buffer.from(drawn).toString("utf8")) as Draw[];
 };
 
-void test("a copy fills the gap below its slice and never covers another slice", async () => {
-  const drawn = await read(
-    page(2, 7, '<use href="#a" y="1"/>', slice("a", 0, 3, 10), slice("b", 4, 3, 20)),
+const page = (...body: string[]) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="16000">${body.join("")}</svg>`;
+
+const slice = (id: string, y: number, data = id) =>
+  `<image id="${id}" x="0" y="${y}" width="900" height="7990" href="data:${data}"/>`;
+
+void test("a tall page is drawn at its full size, each gap copy under the slices", async () => {
+  seen.sizes = [];
+  const draws = await read(
+    page('<use href="#a" y="10"/><use href="#b" y="-10"/>', slice("a", 0), slice("b", 8010)),
   );
-  assert.deepEqual(column(drawn, 2), [
-    [10, 0],
-    [10, 1],
-    [10, 2],
-    [10, 2],
-    [20, 0],
-    [20, 1],
-    [20, 2],
+  assert.deepEqual(seen.sizes, [[900, 16000]]);
+  assert.deepEqual(draws, [
+    ["data:a", 0, 10, 900, 7990],
+    ["data:b", 0, 8000, 900, 7990],
+    ["data:a", 0, 0, 900, 7990],
+    ["data:b", 0, 8010, 900, 7990],
   ]);
 });
 
-void test("each slice is decoded once, however many copies it has", async () => {
-  seen.canvases = 0;
-  await read(
-    page(
-      2,
-      6,
-      '<use href="#a" y="1"/><use href="#a" y="-1"/><use href="#b" y="1"/><use href="#b" y="-1"/>',
-      slice("a", 0, 3, 10),
-      slice("b", 3, 3, 20),
-    ),
+void test("older markup with xlink:href is drawn too", async () => {
+  const draws = await read(
+    page('<use xlink:href="#a" y="5"/>', slice("a", 0).replace("href", "xlink:href")),
   );
-  // One for each slice and one for the page.
-  assert.equal(seen.canvases, 3);
+  assert.deepEqual(
+    draws.map(([image, , y]) => [image, y]),
+    [
+      ["data:a", 5],
+      ["data:a", 0],
+    ],
+  );
 });
 
-void test("pages asked for together are drawn one at a time, in order", async () => {
+void test("pages asked for together open one WebView at a time, in order", async () => {
   seen.mostOpen = 0;
-  const pages = await Promise.all(
-    [10, 20, 30, 40].map((color) => read(page(2, 1, slice("a", 0, 1, color)))),
-  );
+  const pages = await Promise.all(["a", "b", "c", "d"].map((id) => read(page(slice(id, 0)))));
   assert.equal(seen.mostOpen, 1);
   assert.deepEqual(
-    pages.map((data) => column(data, 2)[0]?.[0]),
-    [10, 20, 30, 40],
+    pages.map(([draw]) => draw?.[0]),
+    ["data:a", "data:b", "data:c", "data:d"],
   );
 });
 
-void test("a page that cannot be read fails alone", async () => {
+void test("a page that cannot be drawn fails alone, with a reason", async () => {
   const [bad, good] = await Promise.allSettled([
-    read(page(2, 1, slice("a", 0, 1, 0))),
-    read(page(2, 1, slice("a", 0, 1, 10))),
+    read(page(slice("a", 0, "broken"))),
+    read(page(slice("a", 0))),
   ]);
   assert.equal(bad.status, "rejected");
+  assert.match(String(bad.status === "rejected" && bad.reason), /could not be drawn/);
   assert.equal(good.status, "fulfilled");
 });

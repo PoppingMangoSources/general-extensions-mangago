@@ -22,7 +22,6 @@ import {
   toFeaturedItem,
   toSearchResult,
 } from "../../src/Toonkotsu/parsers";
-import { parseSlices } from "../../src/Toonkotsu/utils";
 
 const settings: Settings = {
   ratings: ["safe", "suggestive"],
@@ -409,26 +408,6 @@ void test("a title the site does not have is an error, not an empty page", () =>
         covers: [],
       }),
     /did not return this title/,
-  );
-});
-
-void test("a tall page lists its slices with where their shifted copies start", () => {
-  const svg = [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="3000">',
-    '<image id="s0" x="0" y="0" width="800" height="1500" href="data:image/webp;base64,AAA"/>',
-    '<image id="s1" x="0" y="1500" width="800" height="1500" href="data:image/webp;base64,BBB"/>',
-    '<use href="#s0" y="2"/>',
-    "</svg>",
-  ].join("");
-  const { width, height, slices } = parseSlices(svg);
-  assert.equal(width, 800);
-  assert.equal(height, 3000);
-  assert.deepEqual(
-    slices.map(({ id, y, href, copies }) => [id, y, href, copies]),
-    [
-      ["s0", 0, "data:image/webp;base64,AAA", [2]],
-      ["s1", 1500, "data:image/webp;base64,BBB", []],
-    ],
   );
 });
 

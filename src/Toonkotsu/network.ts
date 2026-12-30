@@ -23,7 +23,7 @@ import {
   type UpdatesResponse,
 } from "./models";
 import { parseDetailedTags } from "./parsers";
-import { stitchSlices } from "./utils";
+import { drawTallPage } from "./utils";
 
 export class ToonkotsuInterceptor extends PaperbackInterceptor {
   private drawing: Promise<void> = Promise.resolve();
@@ -61,9 +61,9 @@ export class ToonkotsuInterceptor extends PaperbackInterceptor {
       data.byteLength > 0 &&
       (response.mimeType ?? header("content-type")).includes("svg")
     ) {
-      // A chapter can be over a hundred tall pages, and the reader asks for many at once. Each holds
-      // its whole bitmap while drawn, and together they ran the app out of memory: one at a time.
-      const page = this.drawing.then(() => stitchSlices(Application.arrayBufferToUTF8String(data)));
+      // A chapter can be over a hundred tall pages, and the reader asks for many at once. Each opens
+      // a WebView, so they are drawn one at a time.
+      const page = this.drawing.then(() => drawTallPage(Application.arrayBufferToUTF8String(data)));
       const done = () => undefined;
       this.drawing = page.then(done, done);
       return page;
