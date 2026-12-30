@@ -7,15 +7,6 @@ import test from "node:test";
 
 import { CloudflareError, type Chapter, type Request } from "@paperback/types";
 
-import { SearchForm } from "../../src/AllManga/forms/search";
-import { SettingsForm } from "../../src/AllManga/forms/settings";
-import {
-  parseChapters,
-  parseMangaDetails,
-  parseMangaList,
-  parsePages,
-  parsePopular,
-} from "../../src/AllManga/parsers";
 import { SAFE_ID, unsafeIds } from "./helpers/ids";
 
 // The site's dates are UTC, which only shows away from UTC.
@@ -70,6 +61,17 @@ const answerWith = (answers: unknown[], webViewResult?: string, state: object = 
 // The source reads its cookie store as it loads, so the app has to exist first.
 answerWith([]);
 const { AllManga } = await import("../../src/AllManga/main");
+const { SearchForm } = await import("../../src/AllManga/forms/search");
+const { SettingsForm } = await import("../../src/AllManga/forms/settings");
+const {
+  parseChapters,
+  parseMangaDetails,
+  parseMangaList,
+  parsePages,
+  parsePopular,
+  parseRelated,
+  parseTags,
+} = await import("../../src/AllManga/parsers");
 const pagesOf = async () => {
   const details = await AllManga.getChapterDetails(chapter);
   return "pages" in details ? details.pages : undefined;
@@ -190,7 +192,7 @@ const detail = {
 };
 
 const details = (extra: object) =>
-  parseMangaDetails(JSON.stringify({ data: { manga: { ...detail, ...extra } } }));
+  parseMangaDetails(JSON.stringify({ data: { manga: { ...detail, ...extra } } })).mangaInfo;
 
 void test("a tag is shown by name and searches for exactly what the site calls it", async () => {
   const tags = details({}).tagGroups?.[0]?.tags ?? [];
@@ -219,9 +221,14 @@ void test("details carry every author and open long strips as webtoons", () => {
 });
 
 void test("details keep the English name first and rate by genre", () => {
-  const info = details({ englishName: "B", altNames: [" C ", "A", ""], status: "Releasing" });
+  const info = details({
+    englishName: "B",
+    nativeName: "D",
+    altNames: [" C ", "A", "D", ""],
+    status: "Releasing",
+  });
   assert.equal(info.primaryTitle, "B");
-  assert.deepEqual(info.secondaryTitles, ["A", "C"]);
+  assert.deepEqual(info.secondaryTitles, ["A", "D", "C"]);
   assert.equal(info.status, "Ongoing");
   assert.equal(details({ status: null }).status, "Unknown");
   assert.equal(details({}).contentRating, "SAFE");
@@ -297,7 +304,9 @@ void test("chapters are in order, with only real titles", () => {
 
 void test("a pasted link or id opens that manga, and a title that starts with ID is searched", async () => {
   const found = async (title: string) => {
-    const { requests } = answerWith([{ data: { manga: detail, mangas: { edges: [] } } }]);
+    const { requests } = answerWith([
+      { data: { manga: detail, mangas: { edges: [] }, related: null } },
+    ]);
     const { items } = await AllManga.getSearchResults({ title }, undefined);
     return [sent(requests[0]).variables.id, items[0]?.mangaId];
   };
@@ -312,4 +321,221 @@ void test("the forms use only ids the device accepts", () => {
   answerWith([]);
   assert.deepEqual(unsafeIds(new SettingsForm().getSections()), []);
   assert.deepEqual(unsafeIds(new SearchForm(undefined).getSections()), []);
+});
+
+void test("details show the score, views, rank and release, and leave out what is missing", () => {
+  const info = details({
+    score: 7.72,
+    averageScore: 77,
+    type: "Manhwa",
+    countryOfOrigin: "KR",
+    magazine: "KakaoPage",
+    airedStart: { year: 2020 },
+    banner: "https://banners.example/1.jpg",
+    thumbnails: ["mcovers/a/001.webp", "https://covers.example/2.jpg"],
+    pageStatus: { views: "954814" },
+    siteRanks: {
+      entries: [
+        { key: "weekly", position: 1 },
+        { key: "overall", position: 4 },
+      ],
+    },
+  });
+  assert.equal(info.rating, 0.772);
+  assert.equal(info.bannerUrl, "https://banners.example/1.jpg");
+  assert.deepEqual(info.artworkUrls, [
+    "https://wp.youtube-anime.com/aln.youtube-anime.com/mcovers/a/001.webp",
+    "https://covers.example/2.jpg",
+  ]);
+  assert.deepEqual(info.additionalInfo, {
+    Views: "954.8K",
+    Rank: "#4",
+    Type: "Manhwa",
+    Year: "2020",
+    Country: "Korea",
+    Magazine: "KakaoPage",
+  });
+
+  assert.equal(details({ score: null, averageScore: 68 }).rating, 0.68);
+  const empty = details({ type: null, score: null, pageStatus: null, siteRanks: null });
+  assert.equal("rating" in empty, false);
+  assert.equal("bannerUrl" in empty, false);
+  assert.deepEqual(empty.additionalInfo, {});
+});
+
+const related = (state: object) => {
+  answerWith([], undefined, state);
+  const sub = 3;
+  const cards = [
+    { _id: "a", name: "A", availableChapters: { sub } },
+    { _id: "empty", name: "Empty", availableChapters: { sub: 0 } },
+    { _id: "adult", name: "Adult", availableChapters: { sub }, isAdult: true },
+    null,
+  ];
+  return parseRelated(JSON.stringify({ data: { related: cards } })).related.map(({ id }) => id);
+};
+
+void test("related titles have chapters, and adult ones follow the setting", () => {
+  assert.deepEqual(related({}), ["a"]);
+  assert.deepEqual(related({ "allmanga-show-adult": true }), ["a", "adult"]);
+  assert.deepEqual(parseRelated('{"data":{"related":null}}'), { related: [], byAuthor: [] });
+});
+
+void test("a title page lists related titles and others by the author", async () => {
+  const relatedMangas = [
+    { mangaId: "novel", relation: "side story" },
+    { mangaId: "novel", relation: "adapted from" },
+    { mangaId: "fan", relation: "doujinshi" },
+  ];
+  const card = (id: string) => ({ _id: id, name: id, availableChapters: { sub: 1 } });
+  const { requests } = answerWith([
+    { data: { manga: { ...detail, relatedMangas } } },
+    {
+      data: {
+        related: [card("novel")],
+        byAuthor: { edges: [card("self"), card("novel"), card("other")] },
+      },
+    },
+  ]);
+  const { mangaInfo } = await AllManga.getMangaDetails("self");
+  assert.deepEqual(sent(requests[1]).variables, {
+    ids: ["novel"],
+    authors: detail.authors,
+    hasAuthors: true,
+    allowAdult: false,
+  });
+  assert.deepEqual(
+    mangaInfo.extras?.map(({ title, items }) => [title, items.map(({ id }) => id)]),
+    [
+      ["Related Titles", ["novel"]],
+      ["More by the Author", ["other"]],
+    ],
+  );
+  const [item] = mangaInfo.extras?.[0]?.items ?? [];
+  assert.equal(item && "subtitle" in item ? item.subtitle : undefined, "Side Story");
+
+  const alone = answerWith([
+    { data: { manga: { ...detail, authors: null } } },
+    { data: { related: null } },
+  ]);
+  assert.deepEqual((await AllManga.getMangaDetails("self")).mangaInfo.extras, []);
+  assert.equal(sent(alone.requests[1]).variables.hasAuthors, false);
+});
+
+void test("a card shows its chapter total and rating, and nothing it does not have", () => {
+  const subtitle = (extra: object) =>
+    parseMangaList(
+      JSON.stringify({ data: { mangas: { edges: [{ _id: "a", name: "A", ...extra }] } } }),
+    )[0]?.subtitle;
+  assert.equal(subtitle({ availableChapters: { sub: 219 }, score: 8.63 }), "219 Chs • ★ 8.6");
+  assert.equal(subtitle({ availableChapters: { sub: 5 }, score: null }), "5 Chs");
+  assert.equal(subtitle({ availableChapters: { sub: 1 } }), "1 Ch");
+  assert.equal(subtitle({ availableChapters: { sub: 0 }, score: 7 }), "★ 7.0");
+  assert.equal(subtitle({}), undefined);
+});
+
+// The site's slug for this tag, "theme:chef_s", finds nothing.
+void test("the site's tags are searched by name, without the magazines", () => {
+  const edges = [
+    { name: "Chef/s", tagType: null },
+    { name: "Comic Growl", tagType: "magazine" },
+  ];
+  assert.deepEqual(parseTags(JSON.stringify({ data: { queryTags: { edges } } })), [
+    { id: "Chef%2Fs", title: "Chef/s" },
+  ]);
+});
+
+void test("Discover's rows keep their order and ask for what they are named after", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 30, 12) });
+  const sections = await AllManga.getDiscoverSections();
+  assert.deepEqual(
+    sections.map(({ title }) => title),
+    [
+      "Popular",
+      "Popular Today",
+      "Popular This Week",
+      "Popular This Month",
+      "Manga 2026",
+      "Trending",
+      "Recommended",
+      "Latest Updates",
+      "Most Saved",
+      "Most Boosted",
+      "Fall 2026 Anime",
+      "Browse Tags",
+      "Genres",
+    ],
+  );
+  const asked = async (id: string) => {
+    const section = sections.find((candidate) => candidate.id === id);
+    assert.ok(section);
+    const { requests } = answerWith([
+      { data: { queryPopular: { recommendations: [] }, mangas: { edges: [] } } },
+    ]);
+    await AllManga.getDiscoverSectionItems(section, { page: 2 });
+    const { variables } = sent(requests[0]);
+    assert.equal((variables.pageSearch as { page: number } | undefined)?.page ?? variables.page, 2);
+    return variables;
+  };
+  const tags = sections.find(({ id }) => id === "tags");
+  assert.ok(tags);
+  const { requests } = answerWith([{ data: { queryTags: { edges: [{ name: "Chef/s" }] } } }]);
+  const [chip] = (await AllManga.getDiscoverSectionItems(tags, undefined)).items;
+  // Without the slug the API answers with no tags.
+  assert.match(sent(requests[0]).query, /\bslug\b/);
+  assert.deepEqual(chip && "searchQuery" in chip ? chip.searchQuery.metadata : undefined, {
+    genres: { "Chef%2Fs": "included" },
+  });
+  const search = async (id: string) => (await asked(id)).search as Record<string, unknown>;
+  assert.equal((await asked("popular")).dateRange, 0);
+  assert.equal((await asked("popular_day")).dateRange, 1);
+  assert.equal((await asked("popular_month")).dateRange, 30);
+  assert.equal((await search("year")).year, 2026);
+  assert.equal((await search("most_saved")).siteRankSlot, "bookmarked");
+  assert.equal((await search("most_boosted")).siteRankSlot, "boostedMonthly");
+  const adaptations = await asked("adaptations");
+  assert.deepEqual([adaptations.season, adaptations.year], ["Fall", 2026]);
+
+  t.mock.timers.setTime(new Date(2027, 0, 1).getTime());
+  assert.ok(
+    (await AllManga.getDiscoverSections()).some(({ title }) => title === "Winter 2027 Anime"),
+  );
+});
+
+void test("each search filter reaches the site, and titles without chapters never show", async (t) => {
+  // The clocks change on March 14, so that day has 23 hours.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2027, 2, 15, 12) });
+  const search = async (metadata: object, sort?: string) => {
+    const { requests } = answerWith([{ data: { mangas: { edges: [] } } }]);
+    const option = sort === undefined ? undefined : { id: sort, label: "" };
+    await AllManga.getSearchResults({ title: "", metadata }, undefined, option);
+    return sent(requests[0]).variables.search as Record<string, unknown>;
+  };
+  const plain = await search({});
+  assert.deepEqual([plain.sortBy, plain.epRangeStart, plain.epRangeEnd], ["Top", 1, undefined]);
+  assert.equal((await search({}, "Popular")).sortBy, "Popular");
+
+  const range = await search({ chapterCount: ["11-50"] });
+  assert.deepEqual([range.epRangeStart, range.epRangeEnd], [11, 50]);
+  const open = await search({ chapterCount: ["2001"] });
+  assert.deepEqual([open.epRangeStart, open.epRangeEnd], [2001, undefined]);
+
+  const release = await search({ season: ["Fall"], year: "2025", author: "Oda Eiichiro" });
+  assert.deepEqual(
+    [release.season, release.year, release.authors],
+    ["Fall", 2025, ["Oda Eiichiro"]],
+  );
+  const cleared = await search({
+    updateDay: [],
+    chapterCount: [],
+    season: [],
+    year: "",
+    author: "",
+  });
+  assert.deepEqual(cleared, plain);
+
+  const yesterday = await search({ updateDay: ["1"] });
+  assert.equal(yesterday.dateRangeStart, new Date(2027, 2, 14).getTime() / 1000);
+  assert.equal(yesterday.dateRangeEnd, new Date(2027, 2, 15).getTime() / 1000 - 1);
+  assert.equal(Number(yesterday.dateRangeEnd) - Number(yesterday.dateRangeStart), 23 * 3600 - 1);
 });

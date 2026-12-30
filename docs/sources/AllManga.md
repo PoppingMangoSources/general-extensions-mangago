@@ -48,7 +48,38 @@ in the shape of inkdex's December 2026 guide. Everything here was checked agains
 > unreachable, 403 or 404, and `mangahub` paths 404, so the site's own server is taken first.
 > `weebcent` has absolute urls that load.
 
+## Discover
+
+- The rows follow the order of the owner's Aidoku source, with the popular rows and Recommended this
+  source already had kept beside them. Opening the page is 12 requests, about 4 seconds, and the API did
+  not ask to wait.
+- Trending is `queryLatestPageStatus`, which is what the website's own Trending tab asks for. It takes
+  its search as a variable: an inline `type: "manga"` is rejected. It can repeat a title between pages.
+- Most Saved and Most Boosted are `siteRankSlot: "bookmarked"` and `"boostedMonthly"`. An unknown slot is
+  ignored without an error, so the row fills with something else. `"weekly"` is nearly the same list as
+  Popular This Week.
+- The anime row counts seasons by quarter, like the website, so winter starts in January.
+- `lastChapterInfo` is the last chapter uploaded, often an old one, so cards show the total instead.
+
+> ⚠️ `queryTags` answers with no tags at all, and no error, when `slug` is not in the query. Tags are
+> searched by name all the same: slugs with a changed character, such as `theme:chef_s` for `Chef/s`, find
+> nothing. Magazines are listed as tags but only the `magazine` field finds them.
+
+## Title pages
+
+- Related titles need a second request, `mangasWithIds`. It ignores the adult setting (the website's own switch only hides `isAdult` titles, so smut and yaoi stay in lists) and returns
+  titles without chapters or covers, so the parser drops those. `doujinshi` relations are left out:
+  One Piece has 103 related titles, and 47 without them. One title can be listed under two relations.
+- `authors` matches whole names exactly as the site spells them: `Oda Eiichiro` finds titles,
+  `Eiichiro Oda` and `oda eiichiro` find none. An empty list returns every title.
+- The website's similar titles search for every genre at once, which found only the title itself for
+  One Piece and Overgeared, so they are left out.
+
 ## Titles and search
+
+- The default sort is the site's own, `Top`. By latest update, `one piece` was buried under fan comics.
+- `epRangeStart: 1` removes titles nobody has uploaded a chapter of, 12 of 60 on one search.
+- Update Day is a range in seconds, `dateRangeStart` to `dateRangeEnd`, from the reader's midnight.
 
 > ⚠️ The API matches tags exactly, case included: `format:adaptation` and `College life` find
 > titles, `format adaptation` and `College Life` find none. A tag's id is therefore its encoded name.
@@ -56,7 +87,7 @@ in the shape of inkdex's December 2026 guide. Everything here was checked agains
 - `lastChapterDate` is in UTC with months counted from zero.
 - `type` is empty on about a quarter of titles, so the `format:long_strip` tag also marks a webtoon.
 - `isAdult` was empty on almost every title, so the rating still comes from genres.
-- `pageInfo.total` is capped (2000 on broad searches), so paging uses a full page as its signal.
+- `pageInfo.total` is capped (300 to 2600 on broad searches), so paging uses a full page as its signal.
 - A manga id is 17 letters and digits, or 24 hexadecimal characters on newer titles. An id that does
   not exist answers `{"data":{"manga":null}}`, not an error.
 - Empty `genres`, `excludeGenres`, `tags` and `excludeTags` lists return the same titles as `null`.

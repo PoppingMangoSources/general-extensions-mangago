@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ContentRating, type MangaInfo, type Tag } from "@paperback/types";
+import { ContentRating, type MangaInfoRelationItem, type Tag } from "@paperback/types";
 
 import { getImageQuality, getShowAdult } from "./forms/settings";
 import {
+  COUNTRIES,
   GENRES,
   IMAGE_CDN,
   IMAGE_SERVER,
@@ -17,9 +18,12 @@ import {
   type MangaListData,
   type PagesData,
   type ParsedChapter,
+  type ParsedDetails,
   type ParsedManga,
   type PopularData,
   type RandomData,
+  type RelatedData,
+  type TagsData,
 } from "./models";
 
 // The website finds a tag such as "format:long_strip" only by its exact name, so the ID keeps it
@@ -48,6 +52,18 @@ export function filterGenres(
   };
 }
 
+// A day of updates runs from midnight to midnight where the reader is
+export function parseUpdateDay(daysAgo: string): { dateRangeStart: number; dateRangeEnd: number } {
+  const now = new Date();
+  const midnight = (offset: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime() / 1000;
+
+  return {
+    dateRangeStart: midnight(-Number(daysAgo)),
+    dateRangeEnd: midnight(1 - Number(daysAgo)) - 1,
+  };
+}
+
 function parseResponse<T>(body: string): T {
   const { data, errors } = JSON.parse(body) as GraphQLResponse<T>;
 
@@ -65,19 +81,37 @@ function parseThumbnailUrl(thumbnail: string | null | undefined): string {
     : `${IMAGE_CDN}/aln.youtube-anime.com/${path.replace(/^\//, "")}?w=250`;
 }
 
+function parseViews(views: string | null | undefined): string | undefined {
+  return Number(views)
+    ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(
+        Number(views),
+      )
+    : undefined;
+}
+
 function parseCard(card: MangaCard): ParsedManga {
   const title = card.englishName || card.name;
   if (!card._id || !title) throw new Error("Manga without an ID or title in the list");
 
   const date = card.lastChapterDate?.sub;
+  const score = card.score?.toFixed(1);
+  const chapterCount = card.availableChapters?.sub ?? undefined;
   return {
     mangaId: card._id,
     title: Application.decodeHTMLEntities(title),
     imageUrl: parseThumbnailUrl(card.thumbnail),
     contentRating: getShowAdult() ? ContentRating.ADULT : ContentRating.MATURE,
-    score: card.score?.toFixed(1),
+    // The website's last chapter is the last one uploaded, often an old one, so this is the total
+    subtitle:
+      [
+        chapterCount && `${chapterCount} ${chapterCount === 1 ? "Ch" : "Chs"}`,
+        score && `★ ${score}`,
+      ]
+        .filter(Boolean)
+        .join(" • ") || undefined,
+    score,
     views: undefined,
-    chapterCount: card.availableChapters?.sub ?? undefined,
+    chapterCount,
     latestChapter: card.availableChaptersDetail?.sub?.[0],
     // The parts are in UTC, with months counted from zero
     publishDate: date?.year
@@ -99,20 +133,9 @@ export function parsePopular(body: string): { mangas: ParsedManga[]; count: numb
   const { recommendations } = parseResponse<PopularData>(body).queryPopular;
 
   return {
-    mangas: recommendations.flatMap(({ anyCard, pageStatus }) => {
-      if (!anyCard) return [];
-      const views = Number(pageStatus?.views);
-      return [
-        {
-          ...parseCard(anyCard),
-          views: views
-            ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(
-                views,
-              )
-            : undefined,
-        },
-      ];
-    }),
+    mangas: recommendations.flatMap(({ anyCard, pageStatus }) =>
+      anyCard ? { ...parseCard(anyCard), views: parseViews(pageStatus?.views) } : [],
+    ),
     count: recommendations.length,
   };
 }
@@ -125,7 +148,14 @@ export function parseMangaList(body: string): ParsedManga[] {
   return parseResponse<MangaListData>(body).mangas.edges.map(parseCard);
 }
 
-export function parseMangaDetails(body: string): MangaInfo {
+// Magazines are listed as tags too, but the website only finds their titles by another filter
+export function parseTags(body: string): Tag[] {
+  return parseResponse<TagsData>(body)
+    .queryTags.edges.filter(({ tagType }) => tagType !== "magazine")
+    .map(({ name }) => ({ id: toGenreId(name), title: name }));
+}
+
+export function parseMangaDetails(body: string): ParsedDetails {
   const { manga } = parseResponse<DetailsData>(body);
   if (!manga?.name) throw new Error("No title found in the manga details");
 
@@ -146,10 +176,18 @@ export function parseMangaDetails(body: string): MangaInfo {
   const status = manga.status?.toLowerCase() ?? "";
   const author = manga.authors?.map((name) => name.trim()).join(", ") || undefined;
   const primaryTitle = manga.englishName || manga.name;
-  return {
+  const rating = (manga.score ?? 0) / 10 || (manga.averageScore ?? 0) / 100;
+  const views = parseViews(manga.pageStatus?.views);
+  const country = COUNTRIES.find(({ id }) => id === manga.countryOfOrigin)?.title;
+  const rank = manga.siteRanks?.entries.find(({ key }) => key === "overall")?.position;
+  const mangaInfo = {
     primaryTitle: Application.decodeHTMLEntities(primaryTitle),
     secondaryTitles: [
-      ...new Set([manga.name, ...(manga.altNames ?? [])].map((title) => title.trim())),
+      ...new Set(
+        [manga.name, manga.nativeName ?? "", ...(manga.altNames ?? [])].map((title) =>
+          title.trim(),
+        ),
+      ),
     ]
       .filter((title) => title !== "" && title !== primaryTitle)
       .map((title) => Application.decodeHTMLEntities(title)),
@@ -177,9 +215,49 @@ export function parseMangaDetails(body: string): MangaInfo {
       : genres.some((genre) => ["ecchi", "mature"].includes(genre))
         ? ContentRating.MATURE
         : ContentRating.EVERYONE,
+    ...(rating > 0 && { rating }),
+    ...(manga.banner && { bannerUrl: manga.banner }),
+    artworkUrls: (manga.thumbnails ?? []).map((thumbnail) =>
+      parseThumbnailUrl(thumbnail).replace(/\?w=250$/, ""),
+    ),
+    additionalInfo: {
+      ...(views && { Views: views }),
+      ...(rank && { Rank: `#${rank}` }),
+      ...(manga.type && { Type: manga.type }),
+      ...(manga.airedStart?.year && { Year: String(manga.airedStart.year) }),
+      ...(country && { Country: country }),
+      ...(manga.magazine && { Magazine: manga.magazine }),
+    },
     tagGroups: tags.length > 0 ? [{ id: "genres", title: "Genres", tags }] : [],
     isWebtoon:
       /^(?:manhwa|manhua)$/i.test(manga.type ?? "") || genres.includes("format:long_strip"),
+  };
+
+  const relations: Record<string, string> = {};
+  for (const { mangaId, relation } of manga.relatedMangas ?? []) {
+    // Popular titles have hundreds of fan comics, mostly adult ones
+    if (relation === "doujinshi") continue;
+    relations[mangaId] ??= relation.replace(/(^|[\s-])[a-z]/g, (letter) => letter.toUpperCase());
+  }
+  return { mangaInfo, authors: manga.authors ?? [], relations };
+}
+
+export function parseRelated(body: string): {
+  related: MangaInfoRelationItem[];
+  byAuthor: MangaInfoRelationItem[];
+} {
+  const { related, byAuthor } = parseResponse<RelatedData>(body);
+  const toItem = (card: MangaCard) => {
+    const { mangaId, title, imageUrl } = parseCard(card);
+    return { id: mangaId, title, imageUrl };
+  };
+
+  return {
+    // Unlike the lists, titles asked for by ID come with adult ones and ones without chapters
+    related: (related ?? []).flatMap((card) =>
+      card?.availableChapters?.sub && (getShowAdult() || !card.isAdult) ? toItem(card) : [],
+    ),
+    byAuthor: (byAuthor?.edges ?? []).map(toItem),
   };
 }
 

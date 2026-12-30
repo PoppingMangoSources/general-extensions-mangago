@@ -5,13 +5,21 @@
 import {
   AdvancedSearchForm,
   closureSelector,
+  InputRow,
   Section,
   SelectRow,
   TriStateSelectRow,
   type FormSectionElement,
 } from "@paperback/types";
 
-import { COUNTRIES, GENRES, type SearchMetadata } from "../models";
+import {
+  CHAPTER_COUNTS,
+  COUNTRIES,
+  GENRES,
+  SEASONS,
+  UPDATE_DAYS,
+  type SearchMetadata,
+} from "../models";
 import { toGenreId } from "../parsers";
 
 export class SearchForm extends AdvancedSearchForm {
@@ -19,7 +27,16 @@ export class SearchForm extends AdvancedSearchForm {
 
   constructor(metadata: SearchMetadata | undefined) {
     super();
-    this.search = { country: [], genres: {}, ...metadata };
+    this.search = {
+      country: [],
+      updateDay: [],
+      chapterCount: [],
+      season: [],
+      year: "",
+      author: "",
+      genres: {},
+      ...metadata,
+    };
   }
 
   override getSections(): FormSectionElement<unknown>[] {
@@ -34,6 +51,61 @@ export class SearchForm extends AdvancedSearchForm {
           maxItemCount: 1,
           onValueChange: closureSelector(this, "country", async (value) => {
             this.search.country = value;
+          }),
+        }),
+      ]),
+      Section("updateDay", [
+        SelectRow("updateDay", {
+          title: "Update Day",
+          layout: "flow",
+          value: this.search.updateDay,
+          items: UPDATE_DAYS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: closureSelector(this, "updateDay", async (value) => {
+            this.search.updateDay = value;
+          }),
+        }),
+      ]),
+      Section("chapterCount", [
+        SelectRow("chapterCount", {
+          title: "Chapters",
+          layout: "flow",
+          value: this.search.chapterCount,
+          items: CHAPTER_COUNTS,
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: closureSelector(this, "chapterCount", async (value) => {
+            this.search.chapterCount = value;
+          }),
+        }),
+      ]),
+      Section("release", [
+        SelectRow("season", {
+          title: "Season",
+          layout: "flow",
+          value: this.search.season,
+          items: SEASONS.map((season) => ({ id: season, title: season })),
+          minItemCount: 0,
+          maxItemCount: 1,
+          onValueChange: closureSelector(this, "season", async (value) => {
+            this.search.season = value;
+          }),
+        }),
+        InputRow("year", {
+          title: "Year",
+          value: this.search.year,
+          onValueChange: closureSelector(this, "year", async (value) => {
+            this.search.year = value.trim();
+          }),
+        }),
+      ]),
+      Section({ id: "author", footer: "Spelled as on the title page." }, [
+        InputRow("author", {
+          title: "Author",
+          value: this.search.author,
+          onValueChange: closureSelector(this, "author", async (value) => {
+            this.search.author = value.trim();
           }),
         }),
       ]),
