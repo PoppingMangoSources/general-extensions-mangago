@@ -120,7 +120,7 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   scheduled tests run daily, Registry Management is limited to inkdex, and `platform.md` is checked
   against the installed SDK.
 - 2026-12-30: NovelArchive has inkdex's badges, the first source here with their package. A submission may add that
-  package and nothing else to the package files, and a description may go on after the guide's sentence.
+  package and nothing else to the package files.
 - 2026-12-30: Deploys of `0.9/test` failed from the 19:19 dependency update until now: the newer linter flags the
   toolchain's `suite.ts`, which is ignored as inkdex does. The pre-push gate missed it because installing
   packages in a submission worktree ran inkdex's husky setup and changed `core.hooksPath` for the whole clone;

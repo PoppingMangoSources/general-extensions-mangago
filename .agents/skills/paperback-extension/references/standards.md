@@ -31,9 +31,8 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
 - The icon is the site's logo, a square PNG at `static/icon.png`, readable on light and dark, with no padding
   around it (celarye, #309). **[guide] [check]**
 - `description`: `Extension that pulls content from <domain>.`, in the site's language (#156
-  asked for French on a French site). **[guide] [check]** It is the one text a reader sees before installing, so
-  anything they must set (Chapters Unique by Volume) or should know first goes there, after the guide's
-  sentence. **[platform]**
+  asked for French on a French site). **[guide] [check]** Keep it to
+  that sentence (owner, 2026-12-30): what a reader should know about the site goes in the PR description.
 - `language`: IETF tag, such as `en` or `pt-BR`, or `multi`; metadata only, so a multi-language source still needs
   a language setting. **[check]**
 - `capabilities` is an array of `_PROVIDING` intents (#230), and each method the app calls through one
