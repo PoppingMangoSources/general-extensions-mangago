@@ -124,4 +124,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: Deploys of `0.9/test` failed from the 19:19 dependency update until now: the newer linter flags the
   toolchain's `suite.ts`, which is ignored as inkdex does. The pre-push gate missed it because installing
   packages in a submission worktree ran inkdex's husky setup and changed `core.hooksPath` for the whole clone;
-  `pr-branch.sh` now sets `HUSKY=0`.
+  `pr-branch.sh` now sets `HUSKY=0`, and `setup-git.mjs` saves a relative path that holds in every worktree.
