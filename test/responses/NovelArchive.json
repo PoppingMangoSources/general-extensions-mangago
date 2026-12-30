@@ -178,7 +178,13 @@
       "release_status": "ongoing",
       "updated_at": "2026-07-25T10:00:00.000Z",
       "associated_names": ["Example", "Beispiel", "Beispiel"],
-      "chapter_names": ["Chapter 1: Thunder", "Chapter 2 - 2: Joy", ": 107th Huizong", "Ch. 4: End"]
+      "chapter_names": [
+        "Chapter 1: Thunder",
+        "Chapter 2 - 2: Joy",
+        ": 107th Huizong",
+        "Ch. 4: End"
+      ],
+      "created_at": "2026-07-01T10:00:00.000Z"
     }
   },
   "/api/novels/abc/sources": {
@@ -210,5 +216,41 @@
   },
   "/api/novels/abc/sources/mirror/chapters/9": {
     "content_html": "<p>Itâs<br>done</p><img src=\"/api/novels/abc/img/a.jpg\">"
+  },
+  "/api/novels/abc/related": {
+    "type": "related",
+    "volume_count": 0,
+    "novels": [
+      {
+        "id": "ghi",
+        "title": "Second Example",
+        "author": "Someone",
+        "genres": "Fantasy,Action",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "Chapter 1,234 - Return",
+        "rating": 4.5,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      },
+      {
+        "id": "def",
+        "title": "Example (MTL)",
+        "author": "Unknown",
+        "genres": "Adult",
+        "cover_url": "/api/novels/abc/cover",
+        "description": "A story.",
+        "total_chapters": "4",
+        "latest_release": "9 hours ago",
+        "rating": null,
+        "rating_count": 12,
+        "views_number": 12345,
+        "release_status": "ongoing",
+        "updated_at": "2026-07-25T10:00:00.000Z"
+      }
+    ]
   }
 }

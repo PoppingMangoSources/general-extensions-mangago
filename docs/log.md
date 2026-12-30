@@ -114,3 +114,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: `npm run preview` saves a source's live covers and pages as one image, and `npm run check:rules` proves every source rule has a test that can fail.
 - 2026-12-30: `npm run compare` prints what readers would see change between two versions of a source, and `review-source.sh` runs it.
 - 2026-12-30: NovelArchive (alpha.66) hides adult novels by default with a switch per search, keeps hidden genres when a genre is tapped, opens pasted links whatever is hidden, lists chapters that have no name yet, and rejects copies that only say they weren't found.
+- 2026-12-30: NovelArchive (alpha.67) shows related novels under the description, and chapters, views and dates on the title page.

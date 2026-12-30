@@ -8,7 +8,7 @@ sources:
   - code: test/unit/NovelArchive.test.ts
   - ext: https://novelarchive.st
   - ext: https://github.com/inkdex/general-extensions/pull/257
-verified_at: 4ea741d0
+verified_at: pending
 ---
 
 # NovelArchive
@@ -18,20 +18,21 @@ our Aidoku source's later captures. Rewritten on 2026-12-30 (alpha.64) to inkdex
 
 ## Live contract
 
-| Feature           | Contract                                                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Domain            | `.cc` redirects to `.st`; accept pasted novel/reader URLs on either domain.                                                                                                                      |
-| Browse and search | `GET /api/novels`, `page`, `per_page=30`, `search`, `fuzzy=1`; use `pagination.has_next` before local filtering.                                                                                 |
-| Sort              | `recent`, `popular`, `rating`, `chapters`.                                                                                                                                                       |
-| Status            | `all`, `ongoing`, `completed`, `hiatus`.                                                                                                                                                         |
-| Genres            | `/api/novels/genres`; lower-case `value`, display `label`; comma-separated `genres_include` and `genres_exclude`; `genre_match=any` means OR, omitted means AND.                                 |
-| Feeds             | `/api/novels/trending?limit=50`, `/api/novels/recently-updated?limit=50`, `/api/novels/editors-choice?limit=50`; feeds are unpaged, while Top Rated and Recently Added use the library endpoint. |
-| Details           | `/api/novels/<id>`; aliases in `associated_names`, five-point `rating`, comma-separated `genres`.                                                                                                |
-| Native chapters   | `chapter_names` in detail payload; endpoint IDs are **1-based positions**, independent of printed numbering. The site's `novel-page.js` falls back to `total_chapters` when names are absent.    |
-| Sources           | `/api/novels/source-list` names the source sites; `source=<id>` filters the library to one.                                                                                                      |
-| Mirror chapters   | `/api/novels/<id>/sources`, then `/sources/<source>/chapters`; each entry supplies `number` and `title`.                                                                                         |
-| Native reader     | `/api/novels/<id>/chapters/<position>?prefetch=1`, text in `chapter.content`; prefetch avoids resending the full novel chapter-name array.                                                       |
-| Mirror reader     | `/api/novels/<id>/sources/<source>/chapters/<number>`, HTML in `content_html`.                                                                                                                   |
+| Feature           | Contract                                                                                                                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain            | `.cc` redirects to `.st`; accept pasted novel/reader URLs on either domain.                                                                                                                                       |
+| Browse and search | `GET /api/novels`, `page`, `per_page=30`, `search`, `fuzzy=1`; use `pagination.has_next` before local filtering.                                                                                                  |
+| Sort              | `recent`, `popular`, `rating`, `chapters`.                                                                                                                                                                        |
+| Status            | `all`, `ongoing`, `completed`, `hiatus`.                                                                                                                                                                          |
+| Genres            | `/api/novels/genres`; lower-case `value`, display `label`; comma-separated `genres_include` and `genres_exclude`; `genre_match=any` means OR, omitted means AND.                                                  |
+| Feeds             | `/api/novels/trending?limit=50`, `/api/novels/recently-updated?limit=50`, `/api/novels/editors-choice?limit=50`; feeds are unpaged, while Top Rated and Recently Added use the library endpoint.                  |
+| Details           | `/api/novels/<id>`; aliases in `associated_names`, five-point `rating`, comma-separated `genres`.                                                                                                                 |
+| Related           | `/api/novels/<id>/related`: `type` is `related` or `volumes` (one novel split over several entries), `novels` have the list shape. The site titles the row "Related Novels" or "Related", and hides an empty one. |
+| Native chapters   | `chapter_names` in detail payload; endpoint IDs are **1-based positions**, independent of printed numbering. The site's `novel-page.js` falls back to `total_chapters` when names are absent.                     |
+| Sources           | `/api/novels/source-list` names the source sites; `source=<id>` filters the library to one.                                                                                                                       |
+| Mirror chapters   | `/api/novels/<id>/sources`, then `/sources/<source>/chapters`; each entry supplies `number` and `title`.                                                                                                          |
+| Native reader     | `/api/novels/<id>/chapters/<position>?prefetch=1`, text in `chapter.content`; prefetch avoids resending the full novel chapter-name array.                                                                        |
+| Mirror reader     | `/api/novels/<id>/sources/<source>/chapters/<number>`, HTML in `content_html`.                                                                                                                                    |
 
 Keep manga IDs and native chapter IDs unchanged. Mirror IDs remain `<source>:<number>`.
 The array position is the native API's actual addressing contract, so the general prohibition
@@ -122,9 +123,20 @@ for everyone who never opened the settings. Taken over: the larger of `chapter_n
 guide lets errors through; falling back to another copy, since every copy is already listed as a version; and
 the chapter source setting, since the app picks between versions itself.
 
+Alpha.67 adds what types alpha.95 can show. **Related novels** are a section under the description, from the
+endpoint the site's title page uses (its code was saved on 2026-12-30; neither Aidoku's nor Mana's source has
+them). They follow Hide Adult, Hide MTL and the excluded default genres, because the app gets no rating for
+these items: 7 of the 12 related to LOTM have an adult genre. Included default genres do not narrow them. The title
+page also lists Chapters, Views, Ratings, Added and Updated. A failed `/related` fails the title page, as
+inkdex's guide asks; the site itself ignores that failure. A pasted link requests only the novel.
+
+Left out on purpose: `latest_release` (often "2 months ago", which a saved title would keep), `/chapter-stats`
+(comments and likes per chapter, which the app has no place for), `editor_note` (empty on all 291 novels seen),
+and `ai_generated`, a filter the server echoes but the site never sends, so its values are unknown.
+
 ## Verification
 
-Offline, alpha.66: types, lint, format, the source rules and 22 unit tests covering subtitles, status, home
+Offline, alpha.67: types, lint, format, the source rules and 24 unit tests covering related novels, title page details, subtitles, status, home
 cards, Hide MTL, ids, mirror order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
 and the security placeholder.
 
@@ -132,10 +144,10 @@ Live, alpha.61 (2026-11-09): the six default tests, all Discover sections, sorts
 matching, and native and mirror chapter 1 of LOTM (`69faadd3a5f4c7d1b734d49f`) and Ghost Story
 (`6a162ec14f942c668d69a598`).
 
-Unverified: alpha.66 against the live site, novels with fewer names than chapters (Cloudflare refuses the cloud sandbox outright, in a browser
+Unverified: alpha.67 against the live site, novels with fewer names than chapters (Cloudflare refuses the cloud sandbox outright, in a browser
 too) and anything on a device.
 
 ## Title page details, 2026-11-22
 
-Since types alpha.95 the app shows `additionalInfo` to readers on the title page. It holds only `Ratings`,
+Since types alpha.95 the app shows `additionalInfo` to readers on the title page, sorted by label. `Ratings` is
 the number of ratings; the rating itself has its own field.

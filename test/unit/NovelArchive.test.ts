@@ -58,6 +58,7 @@ const {
   parseGenres,
   parseMangaDetails,
   parseNovelList,
+  parseRelatedNovels,
   parseSourceChapterDetails,
   parseSourceChapters,
   toGenreId,
@@ -142,6 +143,73 @@ void test("details and the genre list share IDs, which keep the punctuation of a
   );
   for (const { id } of options) assert.match(id, /^[a-zA-Z0-9._\-@()[\]%?#+=/&:]+$/);
   assert.equal(tags.author, undefined);
+});
+
+void test("the title page lists what the website says about a novel, and nothing it leaves out", () => {
+  const info = (fields: Partial<Novel>) => parseMangaDetails(details(fields)).additionalInfo;
+  assert.deepEqual(
+    info({
+      views_number: 12345,
+      rating_count: 12,
+      created_at: "2026-08-29T12:00:00.000Z",
+      updated_at: "2026-12-20T12:00:00.000Z",
+    }),
+    {
+      Chapters: "226",
+      Views: "12.3K",
+      Ratings: "12",
+      Added: "Aug 29, 2026",
+      Updated: "Dec 20, 2026",
+    },
+  );
+  assert.deepEqual(info({ total_chapters: "0", rating_count: 0, updated_at: null }), {});
+});
+
+void test("related novels follow the hiding settings and are left out when none remain", async () => {
+  const novels = [
+    novel,
+    { ...novel, id: "adult", genres: "Fantasy, Mature" },
+    { ...novel, id: "horror", genres: "Horror" },
+    { ...novel, id: "mtl", title: "Example (MTL)" },
+  ];
+  const related = (type: string, shown = novels) =>
+    parseRelatedNovels(JSON.stringify({ type, volume_count: 0, novels: shown }));
+  const ids = () =>
+    related("related").flatMap((extra) =>
+      extra.type === "relation" ? extra.items.map((item) => item.id) : [],
+    );
+
+  assert.deepEqual(related("volumes", [novel]), [
+    {
+      type: "relation",
+      id: "related",
+      title: "Related",
+      items: [
+        {
+          id: "abc",
+          title: "Example",
+          imageUrl: "https://novelarchive.st/cover.jpg",
+          subtitle: "226 Chapters • ★ 4.5",
+        },
+      ],
+    },
+  ]);
+  assert.equal(related("related")[0]?.title, "Related Novels");
+  assert.deepEqual(ids(), ["abc", "adult", "horror", "mtl"]);
+  setHideAdultNovels(true);
+  setHideMtl(true);
+  // An included default genre narrows browsing, not the novels that belong to a title
+  setDefaultGenres({ horror: "excluded", romance: "included" });
+  assert.deepEqual(ids(), ["abc"]);
+  assert.deepEqual(related("related", novels.slice(1)), []);
+
+  reply = (url) => (url.pathname.endsWith("/related") ? { type: "related", novels } : { novel });
+  const { mangaInfo } = await NovelArchive.getMangaDetails("abc");
+  assert.equal(mangaInfo.extras?.length, 1);
+  assert.deepEqual(
+    requests.map((url) => url.pathname),
+    ["/api/novels/abc", "/api/novels/abc/related"],
+  );
 });
 
 void test("the status starts with a capital and falls back like the website", () => {
@@ -488,7 +556,10 @@ void test("a pasted novel or reader link opens that novel", async () => {
   ]) {
     const result = await NovelArchive.getSearchResults({ title: link }, undefined);
     assert.equal(result.items[0]?.mangaId, "abc");
-    assert.equal(requests.at(-1)?.pathname, "/api/novels/abc");
+    assert.deepEqual(
+      requests.splice(0).map((url) => url.pathname),
+      ["/api/novels/abc"],
+    );
   }
 });
 

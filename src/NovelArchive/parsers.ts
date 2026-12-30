@@ -2,7 +2,13 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ContentRating, URL, type MangaInfo, type Tag } from "@paperback/types";
+import {
+  ContentRating,
+  URL,
+  type MangaInfo,
+  type MangaInfoExtra,
+  type Tag,
+} from "@paperback/types";
 import * as cheerio from "cheerio";
 
 import { getDefaultGenres, getHideAdultNovels, getHideMtl } from "./forms";
@@ -19,6 +25,7 @@ import {
   type NovelResponse,
   type ParsedChapter,
   type ParsedNovel,
+  type RelatedResponse,
   type SourceChapterResponse,
   type SourceChaptersResponse,
   type SourcesResponse,
@@ -70,6 +77,13 @@ function parseAuthor(novel: Novel): string | undefined {
   return novel.author && novel.author !== "Unknown" ? novel.author : undefined;
 }
 
+function parseViews(novel: Novel): string | undefined {
+  const views = novel.views_number || Number(novel.views);
+  return views
+    ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(views)
+    : undefined;
+}
+
 function toAbsoluteUrl(url: string): string {
   return /^[a-z]+:/i.test(url) ? url : new URL(`${DOMAIN}/`).update(url).toString();
 }
@@ -109,7 +123,6 @@ export function parseNovelList(body: string): { novels: ParsedNovel[]; hasNextPa
       const genres = parseNovelGenres(novel);
       const chapterCount = Number(novel.total_chapters) || 0;
       const rating = novel.rating ? novel.rating.toFixed(1) : undefined;
-      const views = novel.views_number || Number(novel.views);
       // The latest release is sometimes a time, such as "9 hours ago", instead of a chapter
       const latestChapter = /\b(?:chapter|chap|ch|episode|ep)\.?\s*#?\s*(\d[\d,]*(?:\.\d+)?)/i
         .exec(novel.latest_release ?? "")?.[1]
@@ -128,11 +141,7 @@ export function parseNovelList(body: string): { novels: ParsedNovel[]; hasNextPa
             .join(" • ") || undefined,
         author: parseAuthor(novel),
         rating,
-        views: views
-          ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(
-              views,
-            )
-          : undefined,
+        views: parseViews(novel),
         contentRating: parseContentRating(genres),
         genres,
         summary: novel.description ?? "",
@@ -144,22 +153,40 @@ export function parseNovelList(body: string): { novels: ParsedNovel[]; hasNextPa
   };
 }
 
-// The website doesn't filter its feeds, so the settings are applied here
-export function parseFeed(body: string): ParsedNovel[] {
-  const defaultGenres = getDefaultGenres();
-  const included = filterGenres(defaultGenres, "included");
-  const excluded = filterGenres(defaultGenres, "excluded");
+// The website doesn't filter its feeds and related novels, so the settings are applied here
+function parseVisibleNovels(body: string): ParsedNovel[] {
+  const excluded = filterGenres(getDefaultGenres(), "excluded");
   if (getHideAdultNovels()) excluded.push(...ADULT_GENRES);
 
-  return parseNovelList(body).novels.filter((novel) => {
-    if (getHideMtl() && isMtl(novel.title)) return false;
+  return parseNovelList(body).novels.filter(
+    (novel) =>
+      !(getHideMtl() && isMtl(novel.title)) &&
+      !novel.genres.some((genre) => excluded.includes(genre.toLowerCase())),
+  );
+}
 
+export function parseFeed(body: string): ParsedNovel[] {
+  const included = filterGenres(getDefaultGenres(), "included");
+
+  return parseVisibleNovels(body).filter((novel) => {
     const genres = novel.genres.map((genre) => genre.toLowerCase());
-    return (
-      included.every((genre) => genres.includes(genre)) &&
-      !excluded.some((genre) => genres.includes(genre))
-    );
+    return included.every((genre) => genres.includes(genre));
   });
+}
+
+export function parseRelatedNovels(body: string): MangaInfoExtra[] {
+  const { type } = JSON.parse(body) as RelatedResponse;
+  const items = parseVisibleNovels(body).map((novel) => ({
+    id: novel.mangaId,
+    title: novel.title,
+    imageUrl: novel.imageUrl,
+    subtitle: novel.subtitle,
+  }));
+  if (items.length === 0) return [];
+
+  // The website uses the same titles
+  const title = type === "volumes" ? "Related" : "Related Novels";
+  return [{ type: "relation", id: "related", title, items }];
 }
 
 export function parseMangaDetails(body: string): MangaInfo {
@@ -169,6 +196,14 @@ export function parseMangaDetails(body: string): MangaInfo {
 
   const genres = parseNovelGenres(novel);
   const status = novel.release_status || novel.ongoing || undefined;
+  const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+  const additionalInfo = {
+    Chapters: Number(novel.total_chapters) ? novel.total_chapters : undefined,
+    Views: parseViews(novel),
+    Ratings: novel.rating_count ? String(novel.rating_count) : undefined,
+    Added: novel.created_at && dateFormat.format(new Date(novel.created_at)),
+    Updated: novel.updated_at && dateFormat.format(new Date(novel.updated_at)),
+  };
   return {
     primaryTitle: novel.title,
     secondaryTitles: [...new Set(novel.associated_names?.map((title) => title.trim()))].filter(
@@ -191,7 +226,9 @@ export function parseMangaDetails(body: string): MangaInfo {
         tags: genres.map((genre) => ({ id: toGenreId(genre), title: genre })),
       },
     ],
-    additionalInfo: novel.rating_count ? { Ratings: String(novel.rating_count) } : undefined,
+    additionalInfo: Object.fromEntries(
+      Object.entries(additionalInfo).filter((entry): entry is [string, string] => !!entry[1]),
+    ),
     shareUrl: `${DOMAIN}/novel?id=${novel.id}`,
   };
 }

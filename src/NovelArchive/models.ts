@@ -86,6 +86,7 @@ export type Novel = {
   release_status?: string | null;
   // The website's fallback for a missing release status
   ongoing?: string | null;
+  created_at?: string | null;
   updated_at?: string | null;
   // Only filled in on the details endpoint
   chapter_names?: string[] | null;
@@ -98,6 +99,12 @@ export type NovelListResponse = {
 
 export type NovelResponse = {
   novel: Novel;
+};
+
+export type RelatedResponse = {
+  // "volumes" means that the novel is split over several entries
+  type: "related" | "volumes";
+  novels: Novel[];
 };
 
 export type GenresResponse = {

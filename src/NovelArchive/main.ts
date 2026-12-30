@@ -50,6 +50,7 @@ import {
   parseGenres,
   parseMangaDetails,
   parseNovelList,
+  parseRelatedNovels,
   parseSourceChapterDetails,
   parseSourceChapters,
   parseSources,
@@ -212,7 +213,9 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
         query.title,
       )?.[1];
     if (linkedId) {
-      const { mangaInfo } = await this.getMangaDetails(linkedId);
+      const mangaInfo = parseMangaDetails(
+        await makeRequest({ url: `${API_URL}/${linkedId}`, method: "GET" }),
+      );
       return {
         items: [
           {
@@ -276,9 +279,16 @@ export class NovelArchiveExtension implements ExtensionImpl<typeof pbconfig> {
   }
 
   async getMangaDetails(mangaId: string): Promise<SourceManga> {
-    const body = await makeRequest({ url: `${API_URL}/${mangaId}`, method: "GET" });
+    const novelUrl = `${API_URL}/${mangaId}`;
+    const [novel, related] = await Promise.all([
+      makeRequest({ url: novelUrl, method: "GET" }),
+      makeRequest({ url: `${novelUrl}/related`, method: "GET" }),
+    ]);
 
-    return { mangaId, mangaInfo: parseMangaDetails(body) };
+    return {
+      mangaId,
+      mangaInfo: { ...parseMangaDetails(novel), extras: parseRelatedNovels(related) },
+    };
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {
