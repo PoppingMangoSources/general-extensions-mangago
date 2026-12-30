@@ -1,0 +1,83 @@
+name: Inkdex Compliance
+
+# Runs what inkdex/general-extensions runs on a pull request, plus our scope and strict source
+# rules, on a submission branch before its pull request exists. Submission branches are cut from
+# upstream and don't have this file, so it is started from the default branch:
+# scripts/pr-branch.sh --push starts it, or Run workflow with the branch name.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Submission branch, such as feature/novelarchive
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inkdex-compliance-${{ inputs.branch }}
+  cancel-in-progress: true
+
+jobs:
+  compliance:
+    name: Inkdex Compliance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Tooling
+        uses: actions/checkout@v6
+        with:
+          path: tooling
+      - name: Checkout Submission
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.branch }}
+          path: submission
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install Dependencies
+        working-directory: submission
+        run: npm ci
+      - name: Fetch Inkdex
+        id: source
+        working-directory: submission
+        run: |
+          git remote add upstream https://github.com/inkdex/general-extensions
+          git fetch --quiet upstream 0.9/stable
+          name=$(node --input-type=module -e "import { submittedSource } from '../tooling/scripts/check-submission.mjs'; console.log(submittedSource({ cwd: process.cwd() }) ?? '')")
+          [ -n "$name" ] || { echo "::error::The branch changes no source's pbconfig.ts, so its version was not bumped."; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Scope And Version
+        run: node tooling/scripts/check-submission.mjs --in-review --cwd submission --source "$NAME"
+        env:
+          NAME: ${{ steps.source.outputs.name }}
+      - name: Source Rules
+        if: ${{ !cancelled() && steps.source.outputs.name }}
+        run: node tooling/scripts/check-sources.mjs --submission --root submission "$NAME"
+        env:
+          NAME: ${{ steps.source.outputs.name }}
+      - name: Types, Lint And Format
+        if: ${{ !cancelled() && steps.source.outputs.name }}
+        working-directory: submission
+        run: npm run conformance
+      - name: Licences
+        if: ${{ !cancelled() && steps.source.outputs.name }}
+        run: pipx run reuse --root submission lint
+      - name: Bundle
+        if: ${{ !cancelled() && steps.source.outputs.name }}
+        working-directory: submission
+        run: npm run bundle
+      # A report, not a gate: the tests call the live site, which may block GitHub's runners.
+      - name: Live Tests
+        if: ${{ !cancelled() && steps.source.outputs.name }}
+        continue-on-error: true
+        working-directory: submission
+        run: |
+          npm test --silent -- "$NAME" > /dev/null || true
+          node ../tooling/scripts/check-tests.mjs "$NAME"
+        env:
+          NAME: ${{ steps.source.outputs.name }}

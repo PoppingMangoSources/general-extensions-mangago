@@ -13,7 +13,7 @@ from the code or a live response is unverified: say so.
 ## Matching merged code
 
 - **Each feature follows the newest merged example** (`node scripts/upstream-usage.mjs <Name>`).
-- **Names follow the merged vocabulary** (`fetchJSON`, `parseMangaDetails`, `DOMAIN`, `SECTIONS`).
+- **Names follow the merged vocabulary** (`makeRequest`, `parseMangaDetails`, `DOMAIN`).
 - **If the source exists upstream, the diff is against upstream's copy** and maintainer changes
   are kept.
 - **No class that only holds static methods, no Api class, no base class for helpers.**
@@ -35,7 +35,7 @@ from the code or a live response is unverified: say so.
 
 - **Ids are the shortest stable site key**, never a full URL, and carry what later calls need.
 - **Filter-option ids and details-page tag ids come from the same function.**
-- **chapterId is the site's id**, never a count or position.
+- **chapterId is the site's id**, never a count or position the site doesn't use itself.
 
 ## Filters, defaults and paging
 
@@ -47,14 +47,24 @@ from the code or a live response is unverified: say so.
 ## Failure paths
 
 - **No blanket catch; every request-path catch rethrows CloudflareError.**
-- **No second Cloudflare check beside interceptResponse.**
+- **The only Cloudflare check is the header, in makeRequest.**
+- **No error is caught to return an empty result; a missing id or title throws.**
 - **Locked, empty and malformed readers throw a useful error; the newest chapter opens.**
 
 ## Simplicity
 
 - **Nothing exported is unused; no single-use constant, wrapper or mapper outside its call site.**
-- **No guard for a state that cannot happen, no cast without a reason.**
+- **No guard for a state that cannot happen, no cast or trim without a reason.**
+- **No code moved or reordered that the change doesn't need.**
 - **Comments explain why; none narrate.**
+
+## Before inkdex
+
+- **`check-sources.mjs --submission <Name>` passes**, and CONTRIBUTING.md was reread.
+- **main.ts has no parsing or response checks; parsers take only the body.**
+- **No in-memory cache, no processTitlesForUpdates probe, no src/utils import.**
+- **The icon has no padding, the name is one word, section titles are unique.**
+- **A person wrote the commit message and the PR text.**
 
 ## Shipping
 

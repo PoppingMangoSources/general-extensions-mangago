@@ -5,6 +5,7 @@
 //
 //   node scripts/check-sources.mjs [Name...]          check named sources (all when none given)
 //   node scripts/check-sources.mjs --base <ref>       check sources changed since <ref>, and their version bump
+//   node scripts/check-sources.mjs --submission <Name>  the inkdex guidelines of 2026-12 as failures
 //   node scripts/check-sources.mjs --root <dir>       check another checkout (an inkdex clone, for calibration)
 //   node scripts/check-sources.mjs --calibrate        count findings per rule, never fail
 //   node scripts/check-sources.mjs --json             machine-readable findings
@@ -22,12 +23,13 @@ const TOP_LEVEL = new Set([
   "forms.ts",
   "forms",
   "utils.ts",
-  "utils",
   "pbconfig.ts",
   "static",
-  "implementations",
-  "services",
 ]);
+// The header inkdex moved to on 2026-12-25, and the one our older sources still have.
+const REUSE_HEADER =
+  /^\/\/ SPDX-FileCopyrightText: .+\n\/\/\n\/\/ SPDX-License-Identifier: AGPL-3\.0-or-later\n/;
+const OLD_HEADER = "/* SPDX-License-Identifier: GPL-3.0-or-later */";
 const DEPRECATED = [
   [
     /\bsaveCloudflareBypassCookies\b/,
@@ -72,7 +74,7 @@ export const RULES = {
   // kodama found no timers on the device, yet merged Mangago paces reads with setTimeout: verify.
   timer: "N",
   "static-class": "F",
-  "pbconfig-name": "F",
+  "pbconfig-name": "N",
   "pbconfig-capabilities": "F",
   "raw-fetch": "F",
   // The toolchain's test VM labels TextDecoder/TextEncoder "provided by the app", but no device
@@ -102,7 +104,36 @@ export const RULES = {
   "single-file-dir": "N",
   "mixed-declarations": "N",
   "set-state-order": "N",
+  "reuse-header": "N",
+  "one-request-function": "N",
+  "network-only": "N",
+  "cloudflare-status": "N",
+  "parser-inputs": "N",
+  "main-parsing": "N",
+  "catch-empty": "N",
+  "memory-cache": "N",
+  "module-let": "N",
+  "form-name": "N",
+  "shared-utils": "N",
 };
+
+// inkdex's CONTRIBUTING.md (2026-12) and the reviews since. Older sources break most of them, so
+// they are notes until the source goes upstream.
+const SUBMISSION = new Set([
+  "layout",
+  "status-range",
+  "reuse-header",
+  "one-request-function",
+  "network-only",
+  "cloudflare-status",
+  "parser-inputs",
+  "main-parsing",
+  "catch-empty",
+  "memory-cache",
+  "module-let",
+  "form-name",
+  "shared-utils",
+]);
 
 // Blanks comments and string contents so code rules cannot match inside a WebView script
 // string or a comment, and vice versa. Offsets and newlines are preserved.
@@ -248,12 +279,12 @@ const git = (root, ...args) => {
 
 const readVersion = (text) => text?.match(/\bversion:\s*["'`]([^"'`]+)["'`]/)?.[1];
 
-export function checkSource(root, name, { base } = {}) {
+export function checkSource(root, name, { base, submission } = {}) {
   const findings = [];
   const dir = path.join(root, "src", name);
   const add = (rule, file, line, message, level = RULES[rule]) =>
     findings.push({
-      level,
+      level: submission && SUBMISSION.has(rule) ? "F" : level,
       rule,
       source: name,
       file: file ? path.relative(root, file) : `src/${name}`,
@@ -311,12 +342,12 @@ export function checkSource(root, name, { base } = {}) {
 
   if (config) {
     const version = readVersion(config);
-    if (!version || !/^\d+\.\d+\.\d+-alpha\.\d+$/.test(version)) {
+    if (!version || !/^\d+\.\d+\.\d+(-alpha\.\d+)?$/.test(version)) {
       add(
         "pbconfig-version",
         configFile,
         undefined,
-        `version ${JSON.stringify(version)} is not <major>.<minor>.<patch>-alpha.<n>`,
+        `version ${JSON.stringify(version)} is not <major>.<minor>.<patch>, with or without -alpha.<n>`,
       );
     }
     const language = config.match(/\blanguage:\s*["'`]([^"'`]*)["'`]/)?.[1];
@@ -329,15 +360,16 @@ export function checkSource(root, name, { base } = {}) {
       );
     }
     const displayName = config.match(/\bname:\s*["'`]([^"'`]*)["'`]/)?.[1];
-    if (displayName !== undefined && /\s/.test(displayName)) {
+    const letters = (text) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+    if (
+      displayName !== undefined &&
+      (/\s/.test(displayName) || letters(displayName) !== letters(name))
+    ) {
       add(
         "pbconfig-name",
         configFile,
         undefined,
-        `name "${displayName}" has spaces: inkdex names have none and match the directory (celarye, #186)`,
-        inherited(`src/${name}/pbconfig.ts`, (prev) => prev.includes(`"${displayName}"`))
-          ? "N"
-          : "F",
+        `name "${displayName}": use the website's name as one word, matching the directory "${name}" (celarye, #186)`,
       );
     }
     const capabilities = config.match(/\bcapabilities:\s*([^\n]*)/)?.[1];
@@ -382,16 +414,19 @@ export function checkSource(root, name, { base } = {}) {
   } else {
     const { code } = splitSource(fs.readFileSync(testFile, "utf8"));
     const calls = [...matches(code, /registerDefaultTests\s*\(([^)]*)\)/)];
+    const args = calls[0]?.[1].split(/,(?![^{]*\})/).filter((arg) => arg.trim()) ?? [];
+    // Methods that need a WebView are switched off by name, which is the only option allowed.
+    const switchedOff = args.length === 4 && /:\s*false\b/.test(args[3]);
     if (
       /\bsuite\.test\s*\(/.test(code) ||
       calls.length !== 1 ||
-      calls[0][1].split(",").filter((arg) => arg.trim()).length !== 3
+      (args.length !== 3 && !switchedOff)
     ) {
       add(
         "test-file",
         testFile,
         undefined,
-        "test file must be the generated baseline: one registerDefaultTests(suite, Source, sourceInfo) call, no custom cases or seeded inputs",
+        "test file must be the generated baseline: one registerDefaultTests(suite, Source, sourceInfo) call, no custom cases, and options only to set a method that needs a WebView to false",
         inherited(`src/tests/${name}.ts`, (prev) => prev === fs.readFileSync(testFile, "utf8"))
           ? "N"
           : "F",
@@ -418,7 +453,7 @@ export function checkSource(root, name, { base } = {}) {
         "layout",
         path.join(dir, entry),
         undefined,
-        `"${entry}" is outside the canonical file set (main/models/network/parsers/forms/utils/pbconfig/static)`,
+        `"${entry}" is outside the canonical file set (pbconfig/main/models/network/parsers/forms/utils/static)`,
       );
   }
   for (const sub of walk(dir).map((file) => path.dirname(file))) {
@@ -436,13 +471,10 @@ export function checkSource(root, name, { base } = {}) {
     const at = (index) => lineOf(text, index);
     const relative = path.relative(dir, file);
 
-    if (!text.startsWith("/* SPDX-License-Identifier: GPL-3.0-or-later */")) {
-      add(
-        "spdx",
-        file,
-        1,
-        "missing the `/* SPDX-License-Identifier: GPL-3.0-or-later */` + copyright header",
-      );
+    if (!REUSE_HEADER.test(text)) {
+      if (text.startsWith(OLD_HEADER))
+        add("reuse-header", file, 1, "inkdex now uses the REUSE header with AGPL-3.0-or-later");
+      else add("spdx", file, 1, "missing the REUSE header: copy it from another inkdex source");
     }
     for (const m of matches(code, /\b(?:imageUrl|thumbnailUrl)\s*:/)) {
       if (/^[^:]+:\s*(["'`])\1/.test(text.slice(m.index)))
@@ -675,8 +707,14 @@ export function checkSource(root, name, { base } = {}) {
       const url = m[1].replace(/\/$/, "");
       urlConstants.set(url, [...(urlConstants.get(url) ?? []), `${relative}:${at(m.index)}`]);
     }
-    for (const m of matches(code, /status\s*(>=|<)\s*200|status\s*(<|>=)\s*300/))
-      add("status-range", file, at(m.index), "merged sources compare `response.status !== 200`");
+    for (const m of matches(code, /status\s*!==?\s*200\b/))
+      add(
+        "status-range",
+        file,
+        at(m.index),
+        "makeRequest accepts the whole 2xx range: `status < 200 || status >= 300`",
+      );
+    checkGuidelines({ add, file, relative, text, code, at });
     if (path.basename(file) === "parsers.ts") {
       for (const m of matches(code, /\bDate\.now\s*\(|\bnew\s+Date\s*\(\s*\)/))
         add(
@@ -726,6 +764,69 @@ export function checkSource(root, name, { base } = {}) {
   return findings;
 }
 
+// The parts of inkdex's CONTRIBUTING.md that can be read off one file.
+function checkGuidelines({ add, file, relative, text, code, at }) {
+  const note = (rule, regex, message, from = code) => {
+    for (const m of matches(from, regex)) add(rule, file, at(m.index), message);
+  };
+  const role = relative.split(path.sep)[0].replace(/\.ts$/, "");
+
+  if (role === "network") {
+    note(
+      "one-request-function",
+      /\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const)\s+(?!makeRequest\b)\w+[^\n]*(?:\([^\n]*|=>)[^\n]*Promise</,
+      "makeRequest(request): Promise<string> is the only function that sends requests",
+    );
+    note(
+      "cloudflare-status",
+      /status\s*===?\s*(?:403|503)\b/,
+      "a challenge is only the cf-mitigated header: 403 and 503 are not reliable (celarye, #309)",
+    );
+  } else {
+    note(
+      "network-only",
+      /\bscheduleRequest\s*\(|\bnew\s+(?:BasicRateLimiter|CookieStorageInterceptor)\s*\(/,
+      "requests, the rate limiter and the interceptors live in network.ts",
+    );
+  }
+  if (role === "parsers") {
+    note(
+      "parser-inputs",
+      /\b(?:sourceManga|SourceManga|makeRequest|setState)\b/,
+      "a parser takes only the response body: main.ts adds the title, chapter and page, and sends requests",
+    );
+  }
+  if (role === "main") {
+    note(
+      "main-parsing",
+      /\bJSON\.parse\s*\(|\bcheerio\.load\s*\(/,
+      "main.ts does not parse: pass the body to a parser",
+    );
+  }
+  note(
+    "catch-empty",
+    /catch\s*(?:\([^)]*\)\s*)?\{\s*return\s*(?:\[\s*\]|\{\s*items:\s*\[\s*\]|undefined|;|\})/,
+    "errors reach the app: never catch one to return an empty result",
+  );
+  note(
+    "memory-cache",
+    /^\s+(?:private\s+|readonly\s+)+\w*(?:[cC]ache\w*|Promise)\b|\?\?=\s*(?:fetch|makeRequest)\w*\(/m,
+    "no in-memory cache: celarye wants caching in the toolchain, not in an extension (#309)",
+  );
+  note("module-let", /^(?:export\s+)?let\s+\w+/m, "no global variable (niclimcy, #298)");
+  note(
+    "form-name",
+    /\bclass\s+(?!\w*Form\b)\w+\s+extends\s+(?:AdvancedSearch)?Form\b/,
+    "a form class ends in Form (niclimcy, #298)",
+  );
+  note(
+    "shared-utils",
+    /from\s+["'](?:\.\.\/)+utils\//,
+    "src/utils is not shared with inkdex: move what the source needs into the source",
+    text,
+  );
+}
+
 export function listSources(root) {
   const src = path.join(root, "src");
   return fs
@@ -768,6 +869,7 @@ function main(argv) {
     if (argv[i] === "--base") args.base = argv[++i];
     else if (argv[i] === "--root") args.root = argv[++i];
     else if (argv[i] === "--calibrate") args.calibrate = true;
+    else if (argv[i] === "--submission") args.submission = true;
     else if (argv[i] === "--json") args.json = true;
     else args.names.push(argv[i]);
   }
@@ -777,7 +879,7 @@ function main(argv) {
     : args.base
       ? changedSources(root, args.base)
       : listSources(root);
-  const findings = names.flatMap((name) => checkSource(root, name, { base: args.base }));
+  const findings = names.flatMap((name) => checkSource(root, name, args));
 
   if (args.calibrate) {
     const counts = {};

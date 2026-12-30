@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { checkSubmission, expectedVersion } from "../check-submission.mjs";
+import { checkSubmission, expectedVersions, submittedSource } from "../check-submission.mjs";
 
 function repo() {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "submission-"));
@@ -32,9 +32,24 @@ function repo() {
   return { cwd, git, write, commit };
 }
 
-void test("expectedVersion starts new sources at alpha.1 and bumps existing ones", () => {
-  assert.equal(expectedVersion(undefined), "1.0.0-alpha.1");
-  assert.equal(expectedVersion("1.0.0-alpha.4"), "1.0.0-alpha.5");
+void test("expectedVersions starts new sources at 1.0.0 and bumps existing ones", () => {
+  assert.deepEqual(expectedVersions(undefined), ["1.0.0", "1.0.0-alpha.1"]);
+  assert.deepEqual(expectedVersions("1.0.0-alpha.4"), ["1.0.0-alpha.5", "1.0.0"]);
+  assert.deepEqual(expectedVersions("1.2.3"), ["1.2.4", "1.3.0", "2.0.0"]);
+});
+
+void test("a branch behind upstream fails, unless it is under review", () => {
+  const { cwd, git, write, commit } = repo();
+  write("src/Zulu/pbconfig.ts", 'export default { version: "1.0.0-alpha.5" };\n');
+  commit("fix(Zulu): repair search");
+  git("checkout", "-q", "upstream");
+  write("package.json", '{"y":1}\n');
+  commit("chore: upstream moves on");
+  git("checkout", "-q", "work");
+  const options = { cwd, name: "Zulu", base: "upstream" };
+  assert.ok(checkSubmission(options).some((p) => p.includes("rebase")));
+  assert.deepEqual(checkSubmission({ ...options, inReview: true }), []);
+  assert.equal(submittedSource(options), "Zulu");
 });
 
 void test("a new source with its test and README line is clean", () => {

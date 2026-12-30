@@ -7,7 +7,10 @@ import test from "node:test";
 
 import { changedSources, checkSource, splitSource } from "../check-sources.mjs";
 
-const HEADER = "/* SPDX-License-Identifier: GPL-3.0-or-later */\n/* Copyright © 2026 Inkdex */\n";
+const HEADER =
+  "// SPDX-FileCopyrightText: 2026 The Inkdex maintainers\n//\n// SPDX-License-Identifier: AGPL-3.0-or-later\n\n";
+const OLD_HEADER =
+  "/* SPDX-License-Identifier: GPL-3.0-or-later */\n/* Copyright © 2026 Inkdex */\n";
 const PNG = Buffer.concat([
   Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"),
   Buffer.from([0, 0, 0, 64, 0, 0, 0, 64]),
@@ -230,9 +233,17 @@ void test("pbconfig version, language and main export are checked", () => {
   assert.ok(
     rules(
       makeRepo({
-        "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0", language: "en" };\n`,
+        "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0", language: "en" };\n`,
       }),
     ).includes("pbconfig-version"),
+  );
+  assert.deepEqual(
+    rules(
+      makeRepo({
+        "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0", language: "en" };\n`,
+      }),
+    ),
+    [],
   );
   assert.ok(
     rules(
@@ -260,7 +271,11 @@ void test("a non-square icon and a missing README entry fail", () => {
   assert.ok(!rules(shown).includes("readme"), "a README listing the display name passes");
 });
 
-void test("a missing SPDX header fails", () => {
+void test("a missing SPDX header fails, the old one is a note", () => {
+  assert.deepEqual(
+    rules(makeRepo({ "src/Demo/parsers.ts": `${OLD_HEADER}export const a = 1;\n` })),
+    ["reuse-header"],
+  );
   assert.ok(rules(makeRepo({ "src/Demo/parsers.ts": "export const a = 1;\n" })).includes("spdx"));
 });
 
@@ -279,10 +294,8 @@ void test("a changed source without a version bump fails against a base", () => 
   assert.ok(!checkSource(root, "Demo", { base: "HEAD" }).some((f) => f.rule === "version-bump"));
 });
 
-void test("a spaced name or custom test the base already had is a note, a new one fails", () => {
-  const root = makeRepo({
-    "src/Demo/pbconfig.ts": `${HEADER}export default { name: "De mo", version: "1.0.0-alpha.1", language: "en", icon: "icon.png" };\n`,
-  });
+void test("a custom test the base already had is a note, a new one fails", () => {
+  const root = makeRepo();
   const run = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   const testFile = path.join(root, "src/tests/Demo.ts");
   fs.appendFileSync(testFile, 'suite.test("extra", async () => {});\n');
@@ -291,11 +304,9 @@ void test("a spaced name or custom test the base already had is a note, a new on
   run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
   const level = (rule) =>
     checkSource(root, "Demo", { base: "HEAD" }).find((f) => f.rule === rule)?.level;
-  assert.equal(level("pbconfig-name"), "N");
   assert.equal(level("test-file"), "N");
   fs.appendFileSync(testFile, 'suite.test("another", async () => {});\n');
   assert.equal(level("test-file"), "F", "a further custom case is new, so it fails");
-  assert.equal(checkSource(root, "Demo").find((f) => f.rule === "pbconfig-name")?.level, "F");
 });
 
 void test("an undefined value inside Metadata fails; ending paging with metadata undefined passes", () => {
@@ -364,13 +375,13 @@ void test("a class of only static members fails; an interceptor with instance me
   );
 });
 
-void test("a pbconfig name with spaces and non-array capabilities fail", () => {
+void test("a name that differs from the directory is noted, non-array capabilities fail", () => {
   const config = (body) =>
     makeRepo({
       "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0-alpha.1", ${body} };\n`,
     });
-  assert.ok(rules(config('name: "Punk Records",')).includes("pbconfig-name"));
-  assert.ok(!rules(config('name: "PunkRecords",')).includes("pbconfig-name"));
+  assert.ok(rules(config('name: "De mo",')).includes("pbconfig-name"));
+  assert.ok(!rules(config('name: "De.mo",')).includes("pbconfig-name"));
   assert.ok(
     rules(
       config(
@@ -414,3 +425,108 @@ void test("empty cover literals fail, while real URLs, computed fallbacks and sc
   ])
     assert.ok(!rules(withFile(code)).includes("empty-image-url"));
 });
+
+void test("a WebView method switched off in the test file passes", () => {
+  const file = TEST_FILE.replace(
+    "sourceInfo);",
+    "sourceInfo, {\n    chapterProviding: { getChapters: [], getChapterDetails: false },\n  });",
+  );
+  assert.ok(!rules(makeRepo({ "src/tests/Demo.ts": file })).includes("test-file"));
+});
+
+const GUIDELINES = [
+  ["layout", "implementations/main.ts", "", "network.ts", ""],
+  [
+    "status-range",
+    "network.ts",
+    "if (response.status !== 200) throw new Error();",
+    "network.ts",
+    "if (response.status < 200 || response.status >= 300) throw new Error();",
+  ],
+  [
+    "one-request-function",
+    "network.ts",
+    "export async function fetchJSON<T>(url: string): Promise<T> {}",
+    "network.ts",
+    "export async function makeRequest(request: Request): Promise<string> {}",
+  ],
+  [
+    "network-only",
+    "main.ts",
+    'const a = new BasicRateLimiter("main", {});',
+    "network.ts",
+    'const a = new BasicRateLimiter("main", {});',
+  ],
+  [
+    "cloudflare-status",
+    "network.ts",
+    "if (response.status === 403) throw new CloudflareError();",
+    "network.ts",
+    'if (response.headers["cf-mitigated"] === "challenge") throw new CloudflareError();',
+  ],
+  [
+    "parser-inputs",
+    "parsers.ts",
+    "export function parseChapters(body: string, sourceManga: SourceManga) {}",
+    "parsers.ts",
+    "export function parseChapters(body: string) {}",
+  ],
+  [
+    "main-parsing",
+    "main.ts",
+    "const a = JSON.parse(body);",
+    "parsers.ts",
+    "const a = JSON.parse(body);",
+  ],
+  [
+    "catch-empty",
+    "main.ts",
+    "try { run(); } catch (error) { return { items: [] }; }",
+    "main.ts",
+    'try { run(); } catch (error) { throw new Error("No pages", { cause: error }); }',
+  ],
+  [
+    "memory-cache",
+    "main.ts",
+    "class A {\n  private genresPromise?: Promise<Tag[]>;\n}",
+    "main.ts",
+    "class A {\n  private readonly genres: Tag[];\n}",
+  ],
+  [
+    "module-let",
+    "models.ts",
+    "export let TAGS: Tag[] = [];",
+    "models.ts",
+    "export const TAGS = [];",
+  ],
+  [
+    "form-name",
+    "forms.ts",
+    "class ProfileSettings extends Form {}",
+    "forms.ts",
+    "class ProfileSettingsForm extends Form {}",
+  ],
+  [
+    "shared-utils",
+    "forms.ts",
+    'import { getState } from "../utils/state";',
+    "forms.ts",
+    'import { a } from "./utils";',
+  ],
+];
+
+for (const [rule, badFile, bad, goodFile, good] of GUIDELINES) {
+  void test(`${rule} is a note that fails a submission`, () => {
+    const source = (file, body) =>
+      makeRepo({
+        [`src/Demo/${file}`]: `${HEADER}${body}\nexport const Demo = new DemoExtension();\n`,
+      });
+    const levels = (root, submission) =>
+      checkSource(root, "Demo", { submission })
+        .filter((finding) => finding.rule === rule)
+        .map((finding) => finding.level);
+    assert.ok(levels(source(badFile, bad), false).every((level) => level === "N"));
+    assert.ok(levels(source(badFile, bad), true).includes("F"));
+    assert.deepEqual(levels(source(goodFile, good), true), []);
+  });
+}

@@ -75,5 +75,5 @@ pass. Then the device for anything only the app shows (`testing.md`).
 
 Write what you learned about the site into `docs/sources/<Name>.md` in the same change, with the
 commit it was verified at. Commit on `0.9/test` as Popmango Extensions with a bumped version. For
-inkdex, build the branch with `scripts/pr-branch.sh` (`submission.md`) and draft the PR text for
-the person to post.
+inkdex, build the branch with `scripts/pr-branch.sh` (`submission.md`). The person writes the commit
+message and the PR text, as inkdex requires; give them the facts to write from.

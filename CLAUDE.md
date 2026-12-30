@@ -64,15 +64,19 @@ developer. Everything else cites its evidence in the skill.
 
 Condensed from niclim's guide; `references/standards.md` has the full list with evidence.
 
-**Files (niclim).** `main.ts` holds the `ExtensionImpl` class and the exported instance, nothing
-else. `models.ts`: shared types, interfaces and constants. `network.ts`: fetch functions, API calls
-and the interceptor. `parsers.ts`: HTML and JSON parsing. `forms.ts` (or `forms/search.ts` and
-`forms/settings.ts` once it grows). `utils.ts` only for heavy machinery: descramblers, decryptors,
-ciphers. `pbconfig.ts`, `static/icon.png`. A canonical file may become a directory; no other
-top-level names. Very large sources use `implementations/<feature>/` plus `services/network.ts`.
+**inkdex's guide wins.** Their CONTRIBUTING.md was rewritten in December 2026 and says to follow it over
+existing code, so a new source and a submission follow it, and it replaces parts of niclim's guide. Our
+older sources are brought up to it when they are next submitted, not all at once.
 
-**Function-based design (niclim).** Parsers and API logic are free exported arrow functions
-(`parseX`, `buildX`, `toX`); file-local helpers are `const` arrows. Classes only where the
+**Files.** `main.ts` holds the `ExtensionImpl` class and the exported instance, nothing else: it builds a
+request, passes the body to a parser and adds what it already knows. `models.ts`: every type and
+constant. `network.ts`: the rate limiter, the interceptors and `makeRequest`, the only function that sends
+requests. `parsers.ts`: functions that take only a response body. `forms.ts`: the forms, and a get and set
+function per setting. `utils.ts` almost never. `pbconfig.ts`, `static/icon.png`. A file too large to
+navigate may become a directory of the same name; no other top-level names.
+
+**Function-based design (niclim).** Parsers and API logic are free functions, written as `function`
+declarations in new code (the guide and template; ours used arrows). Classes only where the
 framework needs them: the `ExtensionImpl` and the `PaperbackInterceptor` (and SDK form
 subclasses). No `Api` class for plain GETs: plain fetch helpers plus URL builders. No classes of
 static methods that call free functions, and never "so much code to do so little" (celarye).
@@ -100,9 +104,8 @@ only when the site really serves a title from varying hosts. Sanitise with the c
 `SAFE_ID_REGEX`: the app rejects other characters in every id field, tags and form rows included.
 
 **State and caching (niclim).** No `try/catch` around non-throwing SDK calls. No in-memory `Map`
-caches for short-lived data. Lists that change: a plain `fetchX()` with no catch, memoised as
-`await (this.genresPromise ??= fetchGenres())`, reset in `cloudflareBypassCompleted`. Lists that do
-not change: a constant. No TTL or timestamp machinery, no second cache over app state.
+caches at all (celarye wants caching in the toolchain): request a list that changes, make one that does
+not a constant. No TTL or timestamp machinery, no second cache over app state.
 
 **HTML and types (niclim).** `$: cheerio.CheerioAPI`; selections `cheerio.Cheerio<AnyNode>`
 (`import type { AnyNode } from "domhandler"`); never `Cheerio<any>`, never `any`, no random casts.
@@ -166,7 +169,7 @@ Read `references/platform.md` before touching any of these:
 5. **Verify**: `scripts/review-source.sh <Name>`, then read `references/review.md` against the diff,
    then the app on a device for anything only it shows.
 6. **Record**: a trap you found goes into the source's wiki page in the same change.
-7. **Submit**: `scripts/pr-branch.sh` builds the inkdex branch; draft the PR text for the person.
+7. **Submit**: `scripts/pr-branch.sh` builds the inkdex branch from a message the person wrote; they write the PR.
 
 ## 6. Commands
 
@@ -187,7 +190,8 @@ scripts/review-source.sh <Name>           # all of the above for one source; rec
 node scripts/upstream-usage.mjs <Name>    # how merged inkdex sources do what this source does
 npm run dev                               # serve to a phone on the same network
 npm run logcat -- --ip <phone-ip>         # stream device logs (port 27015)
-scripts/pr-branch.sh <Name> -m "<subject>" -b "<body>" --assisted-by "<Tool>:<model>"
+node scripts/check-sources.mjs --submission <Name>   # inkdex's guide as failures instead of notes
+scripts/pr-branch.sh <Name> -m "<subject>" -b "<body>"   # --add for a review fix, --push to publish
 scripts/sync-upstream.sh                  # merge new inkdex 0.9/stable commits into our 0.9/stable
 ```
 
@@ -205,7 +209,7 @@ would settle it. In Claude Code the Stop hook enforces the review stamp.
 ## 8. Versions, commits and branches
 
 - Every push that changes a source bumps its `version` (`1.0.0-alpha.N` to `alpha.N+1`); a new
-  source starts at `1.0.0-alpha.1`. The app never installs a lower version.
+  source starts at `1.0.0-alpha.1` here. The app never installs a lower version.
 - Commit type is the change's highest semver impact: `feat`/`refactor` over `fix` over `chore`
   (celarye), `type(Scope): summary` with the source as scope (`feat: Add <Name>` for a new one).
 - **Every commit is authored and committed by
@@ -231,16 +235,16 @@ would settle it. In Claude Code the Stop hook enforces the review stamp.
   Never reduce preview sizes or drop features to mask a performance regression; compare the
   previously working revision and measure the changed path first.
 
-- The one AI note inkdex asks for: submission commits an agent helped with end with one trailer
-  naming each tool and model, space-separated: `Assisted-by: ClaudeCode:<model> Codex:<model>`
-  (niclim on #192). `scripts/pr-branch.sh` adds it. It goes on inkdex submission commits only,
-  never on our own branches. Never merge `0.9/stable` into a submission branch; rebase.
+- **inkdex wants people to write commit messages, pull requests and replies**, and can close a PR or ban
+  a contributor over it, so an agent gives the person the facts and never the wording. Commits on our own
+  branches are not affected. The `Assisted-by: <Tool>:<model>` trailer is optional. Never merge
+  `0.9/stable` into a submission branch; rebase, and answer reviews with new commits.
 - Work lands directly on `0.9/test` (and on `0.9/stable` for agent docs and tooling). Make no
   other branch unless asked: a branch is made only for an inkdex PR, when the person is ready.
 - `0.9/test` is the working branch and what the repository page serves. `0.9/stable` mirrors
   inkdex's `0.9/stable` plus our README, theme, agent guides, skills, docs and scripts; update it
   from upstream only with `scripts/sync-upstream.sh`, which keeps those files.
-- Do not open or comment on pull requests unless asked; draft the text for the person.
+- Never open, comment on or review a pull request or issue in an inkdex repository (their AGENTS.md).
 
 Shared guidance, attribution settings, hooks, validation scripts and their workflows must be
 updated on both `0.9/test` and `0.9/stable`. Verify the published files on both branches and

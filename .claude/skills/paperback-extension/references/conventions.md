@@ -3,7 +3,8 @@
 The previous `AGENTS.md` in full, kept because its detail is not repeated elsewhere: lock
 markers, Cloudflare cookie and user-agent handling, mirror failover, theme bases, the exact test
 file, settings grouping. `standards.md` is the condensed rule list with newer evidence; where the
-two disagree, `standards.md` and `platform.md` win. Section links point within this file.
+two disagree, `standards.md` and `platform.md` win. It describes our older sources and predates inkdex's
+December 2026 guide, so a new source or a submission follows `standards.md`. Section links point within this file.
 
 The supplied **Agent Guidelines & Extension Code Style** from niclimcy are authoritative review
 rules. Attributions identify supporting evidence; they do not make every line in a reference
@@ -205,7 +206,7 @@ Extensions run in a JS runtime that is **not a browser**, several globals are mi
 
 ### Centralized Cloudflare detection
 
-- **Detect the challenge once, in `interceptResponse`**, not via a scattered per-call `throwOnCF` flag. Throw with the _challenged request's_ url and method, not the bare domain: [review]
+- **Detect the challenge once**, in `makeRequest` for new sources (`standards.md` section 4) and in `interceptResponse` in our older ones, not via a scattered per-call `throwOnCF` flag. Throw with the _challenged request's_ url and method, not the bare domain: [review]
 
 ```ts
 throw new CloudflareError({
@@ -232,7 +233,7 @@ async cloudflareBypassCompleted(request: Request, cookies: Cookie[], localStorag
 - **This filter is NOT universal, verify against the site.** A server-rendered app (Laravel, etc.) binds the challenge to server-side session cookies too: forwarding only `cf*` drops the session and every post-bypass request 403s. Forward **all** cookies for such sites (a Laravel site sets `<site>_session` plus `XSRF-TOKEN` alongside the `cf*` pair). A DDoS-Guard site names its cookies `__ddg*`, not `cf*`, so a `cf`-prefix filter would discard them entirely, filter by domain or forward all (Ranobes). Match the cookies the site actually sets.
 - **Present one browser identity everywhere.** The clearance cookie a challenge webview earns is bound to the UA that solved it (full Mobile Safari), while `Application.getDefaultUserAgent()` returns a bare iOS WebView UA. If native requests send a different UA the clearance is rejected and the source loops on the challenge forever. Complete the missing Safari tokens once and use that same UA for both the `CloudflareError` and every request (see Ranobes `completeMobileSafariUserAgent`).
 - **Mirror failover for multi-domain sites.** When a source is reachable through alternate domains that get blocked independently, keep an ordered mirror list, fall through to the next host when the current one fails, and remember the host that last worked so later requests skip dead mirrors (Ranobes ranobes.net ↔ ranobes.top). Re-throw `CloudflareError` instead of failing over, a challenge is not a dead host.
-- **Surface a challenge once, before updates start.** Title updates run in parallel, and the app counts any error thrown while fetching them as a failed update, so a challenge must be thrown from `processTitlesForUpdates`. Every source with both `CLOUDFLARE_BYPASS_PROVIDING` and `CHAPTER_PROVIDING` implements it: make the first queued title's first `getChapters` request, re-throw `CloudflareError`, and leave any other failure to that title's own update. Do not set update priorities unless the source can genuinely tell which titles changed.
+- **Surface a challenge once, before updates start.** Title updates run in parallel, and the app counts any error thrown while fetching them as a failed update, so a challenge must be thrown from `processTitlesForUpdates`. Our published sources with both `CLOUDFLARE_BYPASS_PROVIDING` and `CHAPTER_PROVIDING` implement it (a submission doesn't: the guide allows this method only when the site can tell which titles were updated): make the first queued title's first `getChapters` request, re-throw `CloudflareError`, and leave any other failure to that title's own update. Do not set update priorities unless the source can genuinely tell which titles changed.
 
 ### Interceptors & rate limiting
 
@@ -250,7 +251,7 @@ async cloudflareBypassCompleted(request: Request, cookies: Cookie[], localStorag
 
 ## 5. Caching / Memoization
 
-- **Memoized session caches use a class-level promise field**, filled with `??=`, awaited to dedupe concurrent section calls:
+- **Not in a new source or a submission** (celarye, #309). In our older sources, **memoized session caches use a class-level promise field**, filled with `??=`, awaited to dedupe concurrent section calls:
 
 ```ts
 private genresPromise?: Promise<string[]>;
@@ -365,24 +366,19 @@ The `inkdex/<theme>-extensions` repos (madara, mangastream, liliana, mangabox, m
 
 ### License headers
 
-Every extension implementation file starts with (generated `src/tests/*` are exempt):
-
-```ts
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
-```
+The REUSE header in `standards.md` section 2, on every file, tests included.
 
 ### Commits
 
 - Conventional Commits, **scope = the source name**. Commit type = highest semver impact: `feat`/`refactor` > `fix` > `chore`. Branch names follow Conventional Branch 1.0.0; versions follow Semantic Versioning 2.0.0.
-- AI-assisted **inkdex submission** commits include one `Assisted-by: Tool:model Tool:model` trailer. [policy] Commits are never co-authored by an agent: no `Co-Authored-By`, session links or "Generated with" lines, anywhere (AGENTS.md section 8).
+- A person writes inkdex commit messages; the `Assisted-by:` trailer is optional (`standards.md` section 10). Commits are never co-authored by an agent: no `Co-Authored-By`, session links or "Generated with" lines, anywhere (AGENTS.md section 8).
 - Toolchain: Node.js **24** (matching this repository's workflows) + `npm install` after cloning; the repo's `.oxfmtrc.json`/`.oxlintrc.json` govern format/lint, use them, not your IDE's own formatter (a churned import sort is an instant review flag).
 
 ### Verification gate (run before declaring work done / opening a PR)
 
 - **`npm run conformance` must pass**, `tsc` + `oxlint --type-aware --deny-warnings` + `oxfmt`. This is also the pre-push hook. Type-only imports use `import type`; leave imports in oxfmt's sorted order. No `new Array(n)` (use `Array.from({ length: n })`).
 - **Format with `oxfmt` (`npm run format`), never Prettier.** Prettier's output differs from `oxfmt` (import sorting, wrapping) and fails `format:check`; don't reach for it even when it's the muscle-memory default.
-- **`npm test` must pass, and `src/tests/<Name>.ts` contains nothing but `registerDefaultTests`.** Generate the baseline with `npx paperback-cli test --generate <Name>` and ship it as generated, **no custom `suite.test(...)` cases in a source PR**, no bespoke fixtures, no assertions about ids, section shapes, or parser internals. **The call takes exactly three arguments; there is no fourth options object**, not capability opt-outs (`{ chapterProviding: false }`, removed from AllManga once chapters worked) and not seeded inputs (`{ searchResultsProviding: { getSearchResults: [{ title: "love" }, …] }, mangaProviding: { getMangaDetails: ["/read-manga/…/"] } }`, removed from Mangago). Seeding the defaults with a hand-picked title or id makes the suite pass on that one record instead of on the source. Every one of the merged sources on `0.9/stable` follows this: each `src/tests/*.ts` is 12-18 lines and its only call is `registerDefaultTests(suite, <Source>, sourceInfo)`. The file should read:
+- **`npm test` must pass, and `src/tests/<Name>.ts` contains nothing but `registerDefaultTests`.** Generate the baseline with `npx paperback-cli test --generate <Name>` and ship it as generated, **no custom `suite.test(...)` cases in a source PR**, no bespoke fixtures, no assertions about ids, section shapes, or parser internals. **The call takes three arguments; a fourth may only set a method that needs a WebView to `false`**, not capability opt-outs (`{ chapterProviding: false }`, removed from AllManga once chapters worked) and not seeded inputs (`{ searchResultsProviding: { getSearchResults: [{ title: "love" }, …] }, mangaProviding: { getMangaDetails: ["/read-manga/…/"] } }`, removed from Mangago). Seeding the defaults with a hand-picked title or id makes the suite pass on that one record instead of on the source. Every one of the merged sources on `0.9/stable` follows this: each `src/tests/*.ts` is 12-18 lines and its only call is `registerDefaultTests(suite, <Source>, sourceInfo)`. The file should read:
 
   ```ts
   export async function runTests(logger: TestLogger) {

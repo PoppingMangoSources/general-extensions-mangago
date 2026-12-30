@@ -4,12 +4,13 @@
 # taken from this repo; everything else (package.json, lockfile, formatter) is upstream's, so
 # conformance runs with the versions the maintainers run.
 #
-#   scripts/pr-branch.sh <Name> -m "<commit subject>" -b "<commit body>" (--assisted-by <Agent:model> | --no-ai)
-#     [--topic <words>] [--from <ref>] [--push]
+#   scripts/pr-branch.sh <Name> -m "<commit subject>" [-b "<commit body>"] [--topic <words>]
+#     [--from <ref>] [--version <x.y.z>] [--assisted-by "<Tool:model>"] [--add] [--push]
 #
-# New source: subject "feat: Add <Name>", branch feature/<name>, version 1.0.0-alpha.1.
-# Upstream source: subject "fix(<Name>): …", branch fix/<name>[-<topic>], version upstream's alpha + 1.
-# It never opens a pull request; the person does, with the template's AI-assistance box.
+# New source: branch feature/<name>, version 1.0.0. Upstream source: branch fix/<name>[-<topic>],
+# the version after upstream's. --add puts a review fix on the pushed branch as a new commit.
+# inkdex wants commit messages and pull requests written by a person, so the message is the
+# person's own words, and the script never opens a pull request.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,7 +19,8 @@ SUBJECT=""
 BODY_TEXT=""
 TOPIC=""
 TRAILER=""
-NO_AI=0
+WANTED_VERSION=""
+ADD=0
 FROM=HEAD
 PUSH=0
 while [ $# -gt 0 ]; do
@@ -27,18 +29,15 @@ while [ $# -gt 0 ]; do
     -b) BODY_TEXT=$2; shift 2 ;;
     --topic) TOPIC=$2; shift 2 ;;
     --assisted-by) TRAILER="Assisted-by: $2"; shift 2 ;;
-    --no-ai) NO_AI=1; shift ;;
+    --version) WANTED_VERSION=$2; shift 2 ;;
+    --add) ADD=1; shift ;;
     --from) FROM=$2; shift 2 ;;
     --push) PUSH=1; shift ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) NAME=$1; shift ;;
   esac
 done
-[ -n "$NAME" ] && [ -n "$SUBJECT" ] && [ -n "$BODY_TEXT" ] || { sed -n '2,13p' "$0" >&2; exit 2; }
-if [ -z "$TRAILER" ] && [ "$NO_AI" = 0 ]; then
-  echo "Pass --assisted-by <Agent:model> (the PR template requires the trailer on AI-assisted commits) or --no-ai." >&2
-  exit 2
-fi
+[ -n "$NAME" ] && [ -n "$SUBJECT" ] || { sed -n '2,14p' "$0" >&2; exit 2; }
 case "$(node -p 'process.versions.node.split(".")[0]')" in
   2[4-9]|[3-9][0-9]) ;;
   *) echo "Node 24+ is required (CI uses 24; tests need its globals). Try PATH=/opt/node24/bin:\$PATH." >&2; exit 2 ;;
@@ -53,25 +52,34 @@ LOWER=$(echo "$NAME" | tr '[:upper:]' '[:lower:]')
 if git cat-file -e "upstream/0.9/stable:src/$NAME/pbconfig.ts" 2>/dev/null; then
   BRANCH="fix/$LOWER${TOPIC:+-$TOPIC}"
   UPSTREAM_VERSION=$(git show "upstream/0.9/stable:src/$NAME/pbconfig.ts" | sed -nE 's/.*version: *"([^"]+)".*/\1/p')
-  VERSION=$(echo "$UPSTREAM_VERSION" | awk -F'alpha.' '{ print $1 "alpha." $2 + 1 }')
+  VERSION=$(node -p 'process.argv[1].replace(/\d+$/, (n) => Number(n) + 1)' "$UPSTREAM_VERSION")
 else
   BRANCH="feature/$LOWER"
-  VERSION="1.0.0-alpha.1"
+  VERSION="1.0.0"
 fi
+[ -z "$WANTED_VERSION" ] || VERSION=$WANTED_VERSION
 
 WORKTREE="${TMPDIR:-/tmp}/pb-submission-$NAME"
 if [ -e "$WORKTREE" ]; then git worktree remove --force "$WORKTREE" 2>/dev/null || rm -rf "$WORKTREE"; fi
 git worktree prune
-git worktree add --quiet -B "$BRANCH" "$WORKTREE" upstream/0.9/stable
+START=upstream/0.9/stable
+SCOPE=()
+if [ "$ADD" = 1 ]; then
+  git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+  START=origin/$BRANCH
+  SCOPE=(--in-review)
+  # One bump per pull request: a review fix keeps the branch's version.
+  VERSION=$(git show "$START:src/$NAME/pbconfig.ts" | sed -nE 's/.*version: *"([^"]+)".*/\1/p')
+fi
+git worktree add --quiet --no-track -B "$BRANCH" "$WORKTREE" "$START"
 
 cd "$WORKTREE"
 rm -rf "src/$NAME"
-SHARED_FILES=()
-if git -C "$ROOT" grep -q 'utils/listings' "$FROM" -- "src/$NAME"; then
-  SHARED_FILES=(src/utils/listings.ts)
-fi
-git -C "$ROOT" archive "$FROM" "src/$NAME" "src/tests/$NAME.ts" "${SHARED_FILES[@]}" | tar -x -C "$WORKTREE"
+git -C "$ROOT" archive "$FROM" "src/$NAME" "src/tests/$NAME.ts" | tar -x -C "$WORKTREE"
 sed -i -E "s/(version: *\")[^\"]+(\")/\1$VERSION\2/" "src/$NAME/pbconfig.ts"
+
+grep -q SPDX-License-Identifier "src/tests/$NAME.ts" ||
+  sed -i '1i // SPDX-FileCopyrightText: 2026 The Inkdex maintainers\n//\n// SPDX-License-Identifier: AGPL-3.0-or-later\n' "src/tests/$NAME.ts"
 
 if ! grep -q "\[$NAME\]" README.md; then
   URL=$(grep -rhoE '"https://[^"/]+[^"]*"' "src/$NAME/models.ts" "src/$NAME/main.ts" 2>/dev/null | head -1 | tr -d '"' | sed -E 's#^(https://[^/]+).*#\1#')
@@ -90,25 +98,30 @@ fi
 npm ci --silent
 npx oxfmt "src/$NAME" "src/tests/$NAME.ts" README.md >/dev/null
 npm run --silent conformance
-node "$ROOT/scripts/check-sources.mjs" --root "$WORKTREE" "$NAME"
+node "$ROOT/scripts/check-sources.mjs" --submission --root "$WORKTREE" "$NAME"
 npm test --silent -- "$NAME" >/dev/null || true
 node "$ROOT/scripts/check-tests.mjs" --report bundles/tests.json "$NAME" || {
   echo "Tests failed. If the failure is the live site or this sandbox's network, say so in the PR; otherwise fix the source first." >&2
   exit 1
 }
 
-git add -A "src/$NAME" "src/tests/$NAME.ts" README.md "${SHARED_FILES[@]}"
-BODY=(-m "$BODY_TEXT")
-[ -n "$TRAILER" ] && BODY+=(-m "$TRAILER")
+git add -A "src/$NAME" "src/tests/$NAME.ts" README.md
+BODY=()
+[ -z "$BODY_TEXT" ] || BODY+=(-m "$BODY_TEXT")
+[ -z "$TRAILER" ] || BODY+=(-m "$TRAILER")
 GIT_AUTHOR_NAME="Popmango Extensions" GIT_AUTHOR_EMAIL="297959108+PoppingMangoSources@users.noreply.github.com" \
   git -c user.name="Popmango Extensions" -c user.email="297959108+PoppingMangoSources@users.noreply.github.com" \
   -c commit.gpgsign=false commit --quiet -m "$SUBJECT" "${BODY[@]}"
-node "$ROOT/scripts/check-submission.mjs" --cwd "$WORKTREE" --source "$NAME"
+node "$ROOT/scripts/check-submission.mjs" --cwd "$WORKTREE" --source "$NAME" "${SCOPE[@]}"
 
 echo "Built $BRANCH at $WORKTREE ($(git log -1 --format='%h %s'))."
 if [ "$PUSH" = 1 ]; then
-  git push --force-with-lease origin "$BRANCH"
-  echo "Pushed. Open the PR against inkdex/general-extensions 0.9/stable and fill in its template."
+  if [ "$ADD" = 1 ]; then git push origin "$BRANCH"; else git push --force-with-lease origin "$BRANCH"; fi
+  if gh workflow run inkdex-compliance.yaml --ref 0.9/stable -f branch="$BRANCH" 2>/dev/null; then
+    echo "Pushed, and Inkdex Compliance is running on it."
+  else
+    echo "Pushed. Run the Inkdex Compliance workflow with branch=$BRANCH before opening the PR."
+  fi
 else
   echo "Not pushed. Re-run with --push, or push $BRANCH yourself."
 fi

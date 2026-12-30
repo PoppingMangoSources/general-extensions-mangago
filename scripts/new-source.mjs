@@ -3,16 +3,17 @@
 // pbconfig with a name matching the directory, the generated baseline test, and a wiki page.
 // It writes no placeholder icon: add the site's square logo as static/icon.png.
 //
-//   npm run new-source -- <Name> <https://site> [--novel] [--language en]
+//   npm run new-source -- <Name> <https://site> [--language en]
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const HEADER = "/* SPDX-License-Identifier: GPL-3.0-or-later */\n/* Copyright © 2026 Inkdex */\n";
+const HEADER =
+  "// SPDX-FileCopyrightText: 2026 The Inkdex maintainers\n//\n// SPDX-License-Identifier: AGPL-3.0-or-later\n";
 
-export function scaffold(root, { name, url, novel = false, language = "en" }) {
+export function scaffold(root, { name, url, language = "en" }) {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(name))
     throw new Error(`${name}: use PascalCase with no spaces (it is the installed id)`);
   const origin = new URL(url);
@@ -23,9 +24,6 @@ export function scaffold(root, { name, url, novel = false, language = "en" }) {
   if (fs.existsSync(dir)) throw new Error(`src/${name} already exists`);
 
   const domain = `${origin.protocol}//${origin.host}`;
-  const badges = novel
-    ? '[{ label: "Novel", textColor: "#ffffff", backgroundColor: "#3baf4b" }]'
-    : "[]";
   const files = {
     "pbconfig.ts": `${HEADER}
 import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/types";
@@ -38,7 +36,7 @@ export default {
   language: "${language}",
   contentRating: ContentRating.EVERYONE,
   capabilities: [SourceIntents.CHAPTER_PROVIDING, SourceIntents.SEARCH_RESULT_PROVIDING],
-  badges: ${badges},
+  badges: [],
   developers: [{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }],
 } satisfies ExtensionInfo;
 `,
@@ -46,11 +44,23 @@ export default {
 export const DOMAIN = "${domain}";
 `,
     "network.ts": `${HEADER}
-import { BasicRateLimiter, PaperbackInterceptor, type Request, type Response } from "@paperback/types";
+import {
+  BasicRateLimiter,
+  PaperbackInterceptor,
+  type Request,
+  type Response,
+} from "@paperback/types";
 
 import { DOMAIN } from "./models";
 
-export class ${name}Interceptor extends PaperbackInterceptor {
+// The balanced preset of the inkdex guide; set it to the site's own limit.
+export const mainRateLimiter = new BasicRateLimiter("main", {
+  numberOfRequests: 3,
+  bufferInterval: 1,
+  ignoreImages: true,
+});
+
+class MainInterceptor extends PaperbackInterceptor {
   override async interceptRequest(request: Request): Promise<Request> {
     return {
       ...request,
@@ -62,23 +72,26 @@ export class ${name}Interceptor extends PaperbackInterceptor {
     };
   }
 
-  override async interceptResponse(_request: Request, _response: Response, data: ArrayBuffer): Promise<ArrayBuffer> {
+  override async interceptResponse(
+    _request: Request,
+    _response: Response,
+    data: ArrayBuffer,
+  ): Promise<ArrayBuffer> {
     return data;
   }
 }
 
-// Balanced preset from the inkdex guidelines; tune it to what the site tolerates.
-export const rateLimiter = new BasicRateLimiter("${name.toLowerCase()}", {
-  numberOfRequests: 3,
-  bufferInterval: 1,
-  ignoreImages: true,
-});
+export const mainInterceptor = new MainInterceptor("main");
 
-export const fetchText = async (url: string): Promise<string> => {
-  const [response, data] = await Application.scheduleRequest({ url, method: "GET" });
-  if (response.status !== 200) throw new Error(\`${name} answered \${response.status} for \${url}\`);
-  return Application.arrayBufferToUTF8String(data);
-};
+export async function makeRequest(request: Request): Promise<string> {
+  const [response, buffer] = await Application.scheduleRequest(request);
+
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(\`Request to \${request.url} failed with status \${response.status}\`);
+  }
+
+  return Application.arrayBufferToUTF8String(buffer);
+}
 `,
     "main.ts": `${HEADER}
 import type {
@@ -92,16 +105,14 @@ import type {
   SourceManga,
 } from "@paperback/types";
 
-import { ${name}Interceptor, rateLimiter } from "./network";
-import type ${name}Config from "./pbconfig";
+import { mainInterceptor, mainRateLimiter } from "./network";
+import type pbconfig from "./pbconfig";
 
 // Each method below is wired to the site after recon; see the paperback-extension skill.
-export class ${name}Extension implements ExtensionImpl<typeof ${name}Config> {
-  interceptor = new ${name}Interceptor("main");
-
+export class ${name}Extension implements ExtensionImpl<typeof pbconfig> {
   async initialise(): Promise<void> {
-    rateLimiter.registerInterceptor();
-    this.interceptor.registerInterceptor();
+    mainRateLimiter.registerInterceptor();
+    mainInterceptor.registerInterceptor();
   }
 
   async getSearchResults(_query: SearchQuery<Metadata>): Promise<PagedResults<SearchResultItem>> {
@@ -166,11 +177,11 @@ function main(argv) {
   const positional = argv.filter((arg, i) => !arg.startsWith("--") && argv[i - 1] !== "--language");
   const [name, url] = positional;
   if (!name || !url) {
-    console.error("usage: npm run new-source -- <Name> <https://site> [--novel] [--language en]");
+    console.error("usage: npm run new-source -- <Name> <https://site> [--language en]");
     return 2;
   }
   const language = argv.includes("--language") ? argv[argv.indexOf("--language") + 1] : "en";
-  const created = scaffold(ROOT, { name, url, novel: argv.includes("--novel"), language });
+  const created = scaffold(ROOT, { name, url, language });
   execFileSync("npx", ["paperback-cli", "test", "--generate", name], {
     cwd: ROOT,
     stdio: "ignore",
