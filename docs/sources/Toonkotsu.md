@@ -2,7 +2,7 @@
 title: Toonkotsu
 type: subsystem
 created: 2026-11-02
-updated: 2026-12-22
+updated: 2026-12-30
 sources:
   - code: src/Toonkotsu/
   - code: test/unit/Toonkotsu.test.ts
@@ -103,7 +103,18 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
   plus `<use>` copies shifted into the gaps; the copies are drawn first.
 - `stitchSlices` uses the app's `Image` and `HTMLCanvasElement` as merged Mangago does: only the
   five-argument `drawImage` at the origin is relied on, and pixel buffers are bottom row first.
-  Unverified on a device.
+
+> ⚠️ A chapter can be all tall pages: Overgeared 150 from Tappytoon has 136, and both sampled were
+> SVG (live, 2026-12-30). The site's reader gives 109 of them a ratio of 0.533111, which fits
+> 1280 x 2401, so one uncompressed copy is about 12 MB. Until alpha.41 every page the reader
+> asked for was drawn at once, with all its slices kept decoded and a canvas for each `<use>`
+> copy, and reading two chapters quickly closed the app. The interceptor now draws one page at a
+> time and one slice at a time, reads each slice once, and copies a `<use>` only into rows no
+> slice covers. `test/unit/ToonkotsuPages.test.ts` fails on the old code. The crash itself was
+> never reproduced here, only on readers' phones, so the fix still needs a phone.
+
+- Mana draws these pages in one WebView it keeps open and Aidoku on a native canvas, one slice at a
+  time. `executeInWebView` opens a new WebView each call, so it was not used here.
 - A VPN user reported that Paperback could not resolve the signed CDN hostname for any page
   while the website still worked. The site reader adds `?r={attempt}` when retrying a page.
   Since Paperback handles downloads after the source returns the URLs, alpha.38 checks the
@@ -156,7 +167,8 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 ## Device checks still owed
 
-- A tall page renders whole; a normal page is passed through untouched.
+- A tall page renders whole; a normal page is passed through untouched. Two chapters of Overgeared
+  from Tappytoon (149 and 150) read quickly in a row do not close the app.
 - An old library entry opens, moves onto its new id and keeps its chapter list.
 - The detailed tag lists load when opened (`formDidAppear` then `reloadForm`), with the chips on
   that page.
