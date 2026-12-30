@@ -1,5 +1,6 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
   CloudflareError,
@@ -17,7 +18,7 @@ export class MangaFireInterceptor extends PaperbackInterceptor {
     const match = url.match(CDN_HOST_REGEX);
     if (match) {
       const broken = getBrokenCdnPrefixes();
-      if (broken.includes(match[2])) {
+      if (broken.includes(match[2]!)) {
         const working = CDN_PREFIXES.find((p) => !broken.includes(p));
         if (working) {
           url = url.replace(CDN_HOST_REGEX, `$1${working}$3`);
@@ -54,29 +55,4 @@ export class MangaFireInterceptor extends PaperbackInterceptor {
 
     return data;
   }
-}
-
-export async function fetchApi<T>(url: string): Promise<T> {
-  const [response, buffer] = await Application.scheduleRequest({
-    url,
-    method: "GET",
-    headers: { accept: "application/json" },
-  });
-  const data = Application.arrayBufferToUTF8String(buffer);
-
-  let json: unknown;
-  try {
-    json = JSON.parse(data);
-  } catch (error) {
-    throw new Error(`Failed to parse JSON from ${url} (HTTP ${response.status})`, {
-      cause: error,
-    });
-  }
-
-  if (response.status >= 400) {
-    const message = (json as { message?: string }).message ?? `HTTP ${response.status}`;
-    throw new Error(`MangaFire API error: ${message}`);
-  }
-
-  return json as T;
 }

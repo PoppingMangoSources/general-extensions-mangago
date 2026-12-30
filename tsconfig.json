@@ -20,7 +20,7 @@
     "noEmit": true,
 
     // Stricter Typechecking Options
-    // "noUncheckedIndexedAccess": true, // TODO: Re-enable this later
+    // "noUncheckedIndexedAccess": true, // inkdex checks this; RanobesWebView, which only this repository has, does not pass it
     // "exactOptionalPropertyTypes": false,
 
     // Style Options

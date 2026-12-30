@@ -1,5 +1,6 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { BasicRateLimiter, type ExtensionImpl } from "@paperback/types";
 
@@ -13,9 +14,9 @@ import {
   getDiscoverSections,
 } from "./implementations/discover-section/main";
 import {
-  commitManagedCollectionChanges,
-  getManagedLibraryCollections,
-  getSourceMangaInManagedCollection,
+  applyManagedCollectionChanges,
+  getManagedCollectionItems,
+  getManagedCollections,
 } from "./implementations/managed-collection/main";
 import { getMangaDetails } from "./implementations/manga/main";
 import {
@@ -44,9 +45,9 @@ export class MangaDexExtension implements ExtensionImpl<typeof MangaDexConfig> {
   }
 
   getMangaDetails = getMangaDetails;
-  getManagedLibraryCollections = getManagedLibraryCollections;
-  commitManagedCollectionChanges = commitManagedCollectionChanges;
-  getSourceMangaInManagedCollection = getSourceMangaInManagedCollection;
+  getManagedCollections = getManagedCollections;
+  getManagedCollectionItems = getManagedCollectionItems;
+  applyManagedCollectionChanges = applyManagedCollectionChanges;
   getSettingsForm = getSettingsForm;
   getSearchTags = getSearchTags;
   getAdvancedSearchForm = getAdvancedSearchForm;

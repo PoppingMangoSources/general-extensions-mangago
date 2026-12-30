@@ -1,5 +1,6 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
   DiscoverSectionType,
@@ -77,7 +78,7 @@ export class LNoriExtension implements ExtensionImpl<typeof LNoriConfig> {
     _sortingOption: undefined,
   ): Promise<PagedResults<SearchResultItem>> {
     const html = await fetchHTML(`${DOMAIN}/library`);
-    return this.parser.parseSearch(html, query.title);
+    return this.parser.parseSearch(html, query.title.toLowerCase());
   }
 
   async getChapters(sourceManga: SourceManga): Promise<Chapter[]> {

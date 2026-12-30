@@ -1,237 +1,189 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { type BasicRateLimiter, type CookieStorageInterceptor } from "@paperback/types";
 
-import { getLanguages } from "../forms/settings";
-import { CHAPTER_PAGE_LIMIT, DOMAIN } from "../models";
-import { cacheGet, cacheSet } from "./cache";
+import { DOMAIN } from "../models";
 
-const VRF_CACHE_KEY = "mangafire_vrf_cache";
+const REQUEST_TIMEOUT_MS = 30000;
+const MAX_CONCURRENT_REQUESTS = 4;
 
-interface CaptureOptions {
-  triggerUrl: string;
-  matcher: string;
-  cookieInterceptor: CookieStorageInterceptor;
-  rateLimiter?: BasicRateLimiter;
-  apiPath?: string;
-  apiParams?: Record<string, unknown>;
+export interface ApiRequest {
+  // Relative to the site's axios baseURL (`/api/v2`), e.g. `/titles/dkw`.
+  path: string;
+  params?: Record<string, unknown>;
 }
 
-const toFullUrl = (url: string) =>
-  url.startsWith("http") ? url : `${DOMAIN}${url.startsWith("/") ? "" : "/"}${url}`;
-
-function cacheCapturedUrl(url: string, targetMangaId?: string): void {
-  const fullUrl = toFullUrl(url);
-  const hid = fullUrl.match(/\/titles\/([^/?]+)/)?.[1];
-  if (!hid) return;
-
-  const mangaId = targetMangaId ?? hid;
-
-  if (fullUrl.includes("/chapters")) {
-    const lang = fullUrl.match(/[?&]language=([^&]+)/)?.[1];
-    const page = fullUrl.match(/[?&]page=([^&]+)/)?.[1] ?? "1";
-    if (lang) {
-      cacheSet(VRF_CACHE_KEY, `${DOMAIN}/manga/${mangaId}?lang=${lang}&page=${page}`, fullUrl);
-    }
-  } else {
-    cacheSet(VRF_CACHE_KEY, `${DOMAIN}/manga/${mangaId}?type=details`, fullUrl);
-  }
-}
+type ApiResult = { data: unknown } | { status?: number; message: string };
 
 let cachedHomeHtml: string | null = null;
 
-async function getHomeHtml(): Promise<string> {
-  if (cachedHomeHtml) return cachedHomeHtml;
-
+/**
+ * Runs the requests through the site's own axios, one WebView load per rate-limiter budget, and
+ * returns the response bodies in request order.
+ *
+ * API responses are encrypted with keys that only the page holds, so the requests must be sent
+ * and decoded in the page rather than replayed from the extension with a signed URL.
+ *
+ * The page's own startup requests hit the same endpoints, so outgoing XHRs are matched against
+ * `axios.getUri(config)` (minus `vrf`) and everything that isn't ours is blocked.
+ */
+export async function fetchApi<T>(
+  cookieInterceptor: CookieStorageInterceptor,
+  rateLimiter: BasicRateLimiter,
+  ...requests: ApiRequest[]
+): Promise<T[]> {
   const pageUrl = `${DOMAIN}/home`;
-  const [response, buffer] = await Application.scheduleRequest({ url: pageUrl, method: "GET" });
-  if (response.status >= 400) {
-    throw new Error(`Failed to fetch ${pageUrl}: HTTP ${response.status}`);
+  if (!cachedHomeHtml) {
+    const [response, buffer] = await Application.scheduleRequest({ url: pageUrl, method: "GET" });
+    if (response.status >= 400) {
+      throw new Error(`Failed to fetch ${pageUrl}: HTTP ${response.status}`);
+    }
+    cachedHomeHtml = Application.arrayBufferToUTF8String(buffer).replace(
+      /(["'])\/\/([a-zA-Z0-9.-]+)/g,
+      "$1https://$2",
+    );
   }
+  const html = cachedHomeHtml;
 
-  cachedHomeHtml = Application.arrayBufferToUTF8String(buffer).replace(
-    /(["'])\/\/([a-zA-Z0-9.-]+)/g,
-    "$1https://$2",
-  );
-  return cachedHomeHtml;
-}
+  const responses: T[] = [];
+  const chunkSize = rateLimiter.options.numberOfRequests;
+  for (let offset = 0; offset < requests.length; offset += chunkSize) {
+    const chunk = requests.slice(offset, offset + chunkSize);
 
-export async function getVrfUrl(opts: CaptureOptions): Promise<string> {
-  const { triggerUrl, matcher, cookieInterceptor, rateLimiter, apiPath, apiParams } = opts;
+    const hookSource = `
+      (function () {
+        const requests = ${JSON.stringify(chunk.map(({ path, params }) => ({ path, params: params ?? {} })))};
+        const ours = new Set();
+        const results = [];
+        let resolveFn;
+        window.__apiResults = new Promise((resolve) => {
+          resolveFn = resolve;
+        });
 
-  const cached = cacheGet(VRF_CACHE_KEY, triggerUrl);
-  if (cached) {
-    return cached;
-  }
+        const timer = setTimeout(() => resolveFn(results), ${REQUEST_TIMEOUT_MS});
 
-  const pageUrl = triggerUrl.startsWith("http") ? triggerUrl : `${DOMAIN}/home`;
-  const html = await getHomeHtml();
+        // axios.getUri leaves "'" literal while the page's real request sends "%27", so an
+        // apostrophe in the keyword would never match.
+        const canon = (s) =>
+          s.replace(/%(21|27|28|29|2a)/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
 
-  const targetMangaId = triggerUrl.match(/\/manga\/([^/?]+)/)?.[1];
-  const selectedLanguages = getLanguages();
-  const pageLimit = CHAPTER_PAGE_LIMIT;
+        Object.defineProperty(Object.prototype, "interceptors", {
+          configurable: true,
+          get() {
+            return this._interceptors;
+          },
+          set(val) {
+            this._interceptors = val;
+            if (this?.get && this?.post) {
+              window.__siteAxios = this;
+            }
+          },
+        });
 
-  const hookSource = `
-    (function () {
-      let resolveFn;
-      window.__vrfCapture = new Promise((resolve) => {
-        resolveFn = resolve;
-      });
-
-      const capturedMap = {};
-      const targetRegex = new RegExp(${JSON.stringify(matcher)});
-      let matchedUrl = null;
-
-      const innerTimer = setTimeout(() => {
-        if (!matchedUrl) {
-          resolveFn(JSON.stringify({ matched: "", all: Object.keys(capturedMap) }));
-        }
-      }, 10000);
-
-      function checkUrl(url) {
-        if (typeof url === "string" && url.includes("/api/")) {
-          capturedMap[url] = true;
-          if (targetRegex.test(url) && !matchedUrl) {
-            matchedUrl = url;
-            clearTimeout(innerTimer);
-            setTimeout(() => {
-              resolveFn(
-                JSON.stringify({
-                  matched: matchedUrl,
-                  all: Object.keys(capturedMap),
-                }),
-              );
-            }, 200);
-          }
-        }
-      }
-
-      Object.defineProperty(Object.prototype, "interceptors", {
-        configurable: true,
-        get() {
-          return this._interceptors;
-        },
-        set(val) {
-          this._interceptors = val;
-          if (this?.get && this?.post) {
-            window.__siteAxios = this;
-          }
-        },
-      });
-
-      const targetPath = ${JSON.stringify(apiPath || null)};
-      const targetParams = ${JSON.stringify(apiParams || null)};
-      const languages = ${JSON.stringify(selectedLanguages)};
-      const limit = ${pageLimit};
-
-      if (targetPath) {
         let attempts = 0;
         const interval = setInterval(() => {
           attempts++;
-          if (window.__siteAxios) {
+          const axios = window.__siteAxios;
+          if (axios) {
             clearInterval(interval);
-            try {
-              window.__siteAxios.get(targetPath, { params: targetParams || {} });
-              if (targetPath.match(/\\/titles\\/[^/]+$/)) {
-                for (const lang of languages) {
-                  window.__siteAxios.get(targetPath + "/chapters", {
-                    params: {
-                      language: lang,
-                      sort: "number",
-                      order: "desc",
-                      page: 1,
-                      limit: limit,
-                    },
-                  });
+            requests.forEach((req) => ours.add(canon(axios.getUri({ url: req.path, params: req.params }))));
+
+            let next = 0;
+            let done = 0;
+            for (let w = 0; w < ${MAX_CONCURRENT_REQUESTS}; w++) {
+              (async () => {
+                while (next < requests.length) {
+                  const i = next++;
+                  const { path, params } = requests[i];
+                  try {
+                    const response = await axios.get(path, { params });
+                    results[i] = { data: response.data };
+                  } catch (error) {
+                    results[i] = {
+                      status: error?.response?.status,
+                      message: error?.response?.data?.message ?? String(error),
+                    };
+                  }
+                  if (++done === requests.length) {
+                    clearTimeout(timer);
+                    resolveFn(results);
+                  }
                 }
-              }
-            } catch (e) {
+              })();
             }
           } else if (attempts > 100) {
             clearInterval(interval);
           }
         }, 50);
-      }
 
-      const originalOpen = XMLHttpRequest.prototype.open;
-      const originalSend = XMLHttpRequest.prototype.send;
+        const originalOpen = XMLHttpRequest.prototype.open;
+        const originalSend = XMLHttpRequest.prototype.send;
 
-      XMLHttpRequest.prototype.open = function (method, url) {
-        checkUrl(url);
-        if (typeof url === "string" && url.includes("/api/")) {
-          this._blocked = true;
-        }
-        return originalOpen.apply(this, arguments);
-      };
-
-      XMLHttpRequest.prototype.send = function () {
-        if (this._blocked) {
-          return;
-        }
-        return originalSend.apply(this, arguments);
-      };
-
-      if (window.fetch) {
-        const originalFetch = window.fetch;
-        window.fetch = function (input, init) {
-          const urlStr = typeof input === "string" ? input : input?.url;
-          checkUrl(urlStr);
-          if (typeof urlStr === "string" && urlStr.includes("/api/")) {
-            return Promise.resolve(new Response(JSON.stringify({})));
+        XMLHttpRequest.prototype.open = function (method, url) {
+          if (typeof url === "string" && url.includes("/api/")) {
+            const unsigned = url
+              .replace(/^https?:\\/\\/[^/]+/, "")
+              .replace(/([?&])vrf=[^&]*$/, "")
+              .replace(/[?&]$/, "");
+            this._blocked = !ours.has(canon(unsigned));
           }
-          return originalFetch.apply(this, arguments);
+          return originalOpen.apply(this, arguments);
         };
+
+        XMLHttpRequest.prototype.send = function () {
+          if (this._blocked) return;
+          return originalSend.apply(this, arguments);
+        };
+
+        if (window.fetch) {
+          const originalFetch = window.fetch;
+          window.fetch = function (input) {
+            const urlStr = typeof input === "string" ? input : input?.url;
+            if (typeof urlStr === "string" && urlStr.includes("/api/")) {
+              return Promise.resolve(new Response(JSON.stringify({})));
+            }
+            return originalFetch.apply(this, arguments);
+          };
+        }
+      })();
+    `;
+
+    const scriptTag = `<script>${hookSource}</script>`;
+    const fullHtml = html.includes("<head>")
+      ? html.replace("<head>", `<head>${scriptTag}`)
+      : `${scriptTag}${html}`;
+
+    // One slot for the page load plus one per API request; a full chunk overshoots the budget by one.
+    for (let i = 0; i <= chunk.length; i++) {
+      await rateLimiter.interceptRequest({ url: pageUrl, method: "GET" });
+    }
+
+    const result = await Application.executeInWebView({
+      source: {
+        html: fullHtml,
+        baseUrl: pageUrl,
+        loadCSS: false,
+        loadImages: false,
+        userAgent: await Application.getDefaultUserAgent(),
+      },
+      inject: "return window.__apiResults;",
+      storage: { cookies: cookieInterceptor.cookiesForUrl(pageUrl) },
+    });
+
+    const results = (result.result ?? []) as (ApiResult | null | undefined)[];
+    for (const [index, request] of chunk.entries()) {
+      const entry = results[index];
+      if (!entry) throw new Error(`MangaFire API request timed out for ${request.path}`);
+      if (!("data" in entry)) {
+        throw new Error(
+          `MangaFire API error: ${entry.message}${entry.status ? ` (HTTP ${entry.status})` : ""}`,
+        );
       }
-    })();
-  `;
-
-  const scriptTag = `<script>${hookSource}</script>`;
-  const fullHtml = html.includes("<head>")
-    ? html.replace("<head>", `<head>${scriptTag}`)
-    : `${scriptTag}${html}`;
-
-  if (rateLimiter) {
-    await rateLimiter.interceptRequest({ url: pageUrl, method: "GET" });
+      responses.push(entry.data as T);
+    }
   }
 
-  const result = await Application.executeInWebView({
-    source: {
-      html: fullHtml,
-      baseUrl: pageUrl,
-      loadCSS: false,
-      loadImages: false,
-      userAgent: await Application.getDefaultUserAgent(),
-    },
-    inject: "return window.__vrfCapture;",
-    storage: { cookies: cookieInterceptor.cookiesForUrl(pageUrl) },
-  });
-
-  const rawResult = result.result;
-  if (typeof rawResult !== "string") {
-    throw new Error(`Unexpected vrf capture result: ${JSON.stringify(rawResult)}`);
-  }
-
-  let payload: { matched: string; all: string[] };
-  try {
-    payload = JSON.parse(rawResult);
-  } catch {
-    payload = { matched: rawResult, all: [rawResult] };
-  }
-
-  for (const rawUrl of payload.all ?? []) {
-    cacheCapturedUrl(rawUrl, targetMangaId);
-  }
-
-  if (!payload.matched) {
-    throw new Error(`VRF capture timed out matching ${matcher}`);
-  }
-
-  const matchedPath = payload.matched.startsWith("/") ? payload.matched : `/${payload.matched}`;
-  const matchedFullUrl = payload.matched.startsWith("http")
-    ? payload.matched
-    : `${DOMAIN}${matchedPath}`;
-
-  cacheSet(VRF_CACHE_KEY, triggerUrl, matchedFullUrl);
-  return matchedFullUrl;
+  return responses;
 }

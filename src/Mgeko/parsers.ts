@@ -1,5 +1,6 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
   ContentRating,
@@ -167,11 +168,7 @@ const parseViewMore = ($: CheerioAPI): ComicCard[] => {
 
     const title = Application.decodeHTMLEntities($("img", obj).first().attr("alt") ?? "");
     const mangaId = $("a", obj).attr("href")?.replace(/\/$/, "").split("/").pop() ?? "";
-    const rating = $(".comic-card__stat--rating", obj)
-      .text()
-      .trim()
-      .replace(/[⭐★]/g, "")
-      .trim();
+    const rating = $(".comic-card__stat--rating", obj).text().trim().replace(/[⭐★]/g, "").trim();
     const views =
       $(".comic-card__stat--hot span", obj)
         .map((_, el) => $(el).text().trim())
