@@ -7,8 +7,15 @@ lead, **(Seyden)** the Mana developer, **[policy]** inkdex `CONTRIBUTING.md` or 
 **[platform]** `platform.md`, and **[check]** means `scripts/check-sources.mjs` enforces it.
 `evidence.md` quotes the comments.
 
-When examples disagree, trust in this order: the live site's contract, niclim's guide and current
-review comments, a recent maintainer rewrite (HiveToons `a3face6`, FlameComics `e424b7c`,
+**[guide]** is inkdex's
+[CONTRIBUTING.md](https://github.com/inkdex/extensions/blob/master/.github/CONTRIBUTING.md) as rewritten
+in December 2026. Read it in full before a submission: its own text says to follow it over existing
+code. Most merged sources predate it, and so do most of ours, so its checks print as notes until
+`check-sources.mjs --submission` (which `pr-branch.sh` and the Inkdex Compliance workflow use) turns
+them into failures.
+
+When examples disagree, trust in this order: the live site's contract, that guide,
+inkdex's `template-extensions`, current review comments, niclim's earlier guide, a recent maintainer rewrite (HiveToons `a3face6`, FlameComics `e424b7c`,
 MangaFire `225a974`, Mangago `173bccd`, AllManga `c064615`), then older merged code. A merge
 shows a patch was acceptable, not that every line around it is a standard; LNori's June review
 (#230) still asked for a parser class, which niclim's later guide replaced.
@@ -17,57 +24,71 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
 
 - A site on a generic theme (Madara, MangaStream/MangaReader, …) belongs in that theme's inkdex
   repository on its shared base. Only unique sites belong here. **[policy]**
-- `name` is the site's branding with no spaces, matching the directory: celarye renamed
-  `Punk Records` to `PunkRecords` "to match naming guidelines" (#186). Directory and class are
-  PascalCase. **[check]**
-- The icon is the site's logo, a square PNG at `static/icon.png`. **[policy] [check]**
+- `name` is the website's name as one word, matching the directory: celarye renamed `Punk Records` to
+  `PunkRecords` "to match naming guidelines" (#186), and all 22 merged names have no space. **[check,
+  note]** The guide now says "exactly the name used on the website" and the template is
+  `Content Template`, so a reviewer may ask for the space; the owner's call is one word until then.
+- The icon is the site's logo, a square PNG at `static/icon.png`, with no padding
+  around it (celarye, #309). **[guide] [check]**
 - `description`: `Extension that pulls content from <domain>.`, in the site's language (#156
   asked for French on a French site). It is the one text a reader sees before installing, so
   anything they must set (Chapters Unique by Volume) goes there. **[platform]**
 - `language`: lowercase IETF tag or `multi`; metadata only, so a multi-language source still needs
   a language setting. **[check]**
 - `capabilities` is an array of `_PROVIDING` intents (#230). **[check]**
-- `contentRating` is the source's presence flag (`MATURE` if any meaningful share is mature),
-  not a per-title floor. Set the right default before the PR.
-- `developers`: `[{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }]`.
-- Novel sources carry `{ label: "Novel", textColor: "#ffffff", backgroundColor: "#3baf4b" }`;
-  others `badges: []`.
+- `contentRating` is the rating that fits the majority of the site's content. **[guide]** MangaDex is
+  `EVERYONE`; each title still carries its own rating.
+- `developers` lists the active maintainers (celarye, #309): `[{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }]`.
+- `badges: []`, or badges from `@inkdex/extension-badges` once inkdex's `package.json` has it; ask
+  before adding the dependency **[guide]**. celarye asked for them on #309 and said they can be
+  skipped. `Simul` means an official simulpub: a fan site that is quick is `Fast` (#309).
 
-## 2. Files (niclim)
+## 2. Files
 
 ```
 src/<Name>/
-  main.ts       the ExtensionImpl class and `export const <Name> = new <Name>Extension()` [check]
-  models.ts     types, interfaces, constants, SECTIONS; each DOMAIN/API_URL once [check]
-  network.ts    fetch functions, API calls, the interceptor
-  parsers.ts    HTML/JSON parsing and mappers
-  forms.ts      form classes; forms/search.ts + forms/settings.ts once it grows
-  utils.ts      heavy machinery only: descramblers, decryptors, ciphers
   pbconfig.ts   metadata, `satisfies ExtensionInfo`
+  main.ts       the class and `export const <Name> = new <Name>Extension()` [check]
+  models.ts     every type and constant, no logic; each DOMAIN/API_URL once [check]
+  network.ts    the exported rate limiter and interceptors, and `makeRequest`
+  parsers.ts    one function per response body
+  forms.ts      forms, and a get and set function per setting
+  utils.ts      almost never: decryption, descrambling, a WebView script
   static/icon.png
-src/tests/<Name>.ts   the generated baseline, unchanged [check]
+src/tests/<Name>.ts   the generated baseline [check]
 ```
 
 - `main.ts` is the class only (#244 "main.ts should be self contained and only have the extension
   class"); constants move to `models.ts` (#238 "why is this here? move to models.ts", #230, #246).
-- A canonical file may become a directory; one holding a single file is a file. No other
-  top-level names. **[check, note]**
-- Very large sources: `implementations/<feature>/` each with `main.ts`/`models.ts`/`parsers.ts`/
-  `utils.ts` (and `forms.ts`), optional `implementations/shared/`, top-level `main.ts`,
-  `pbconfig.ts`, `static/icon.png` and `services/network.ts`. Do not start a source this way.
-- The repository `src/utils/` is for code several sources share. **[policy]**
-- Every implementation file starts with the GPL-3.0-or-later and `Copyright © 2026 Inkdex`
-  header (#185 "Add license headers to all files"). **[check]**
+- A file other than `pbconfig.ts` and `main.ts` may become a directory of the same name, only when
+  it is too large to navigate. No other top-level names: `implementations/`, `services/` and
+  `utils/` in merged sources are older. **[guide] [check]**
+- inkdex has no shared `src/utils/` (removed in #307), so a source that imports ours cannot be
+  submitted as it is. **[check]**
+- Every `.ts` file, the test included, starts with the REUSE header. Sources of ours that still
+  have the GPL one are noted until they are next changed. **[guide] [check]**
+
+  ```ts
+  // SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+  //
+  // SPDX-License-Identifier: AGPL-3.0-or-later
+  ```
 
 ## 3. Code shape
 
-- Free exported arrow functions (`parseX`, `buildX`, `toX`), file-local `const` arrows (niclim).
-  Merged Mangago and AllManga still use `function`; never mix the two in one file. **[check, note]**
+- `function` declarations (`parseX`, `getX`), as the guide's examples and the template write them;
+  ours used arrow functions. Never mix the two in one file. **[guide] [check, note]**
+- Only make a function when it is reused or the guide lists it. On #309 celarye asked whether the
+  request helpers "can't these just be inline?". **[guide]**
+- `main.ts` builds the request, passes the body to a parser and adds what it already knows
+  (`mangaId`, `sourceManga`, the page). It has no parsing, response checks or error handling, and a
+  parser takes only the body. A parser may read settings. **[guide] [check]**
 - Classes only where the framework needs them: `ExtensionImpl`, `PaperbackInterceptor`, SDK form
   subclasses (niclim). No `Api` class for plain GETs (#185, `e424b7c` deleted `FlameApi` and
   `FlameParser`), no classes of static methods calling free functions (celarye), no base classes
   for sharing helpers. **[check]**
-- No request state on the instance: handlers run out of order and race (#185).
+- No request state on the instance: handlers run out of order and race (#185). No global `let`
+  either (niclimcy on #298: "why have global variable tags here?"). **[check]**
 - Inline wrappers that rename, unwrap, add `?? default` or delegate one call; no wrapper of a
   wrapper (#156); a constant or mapper used once is written at its use (#238). Delete dead code.
 - One generic list parser returning one item shape; handlers switch on the item type at the call
@@ -77,6 +98,11 @@ src/tests/<Name>.ts   the generated baseline, unchanged [check]
 - Use `@paperback/types` directly; never re-export it (#156) **[check]**; build paths with its `URL`
   class (#156, #120).
 - Default `query.metadata` once with a full object (#152).
+- Errors propagate: only catch one to recover or to add information the user needs, never to return
+  an empty result. A missing id or title throws; any other missing value is left out. **[guide]
+  [check]**
+- No check for a state the code itself rules out (celarye on #309, about an unknown section id), and
+  no `.trim()` unless the site was seen to need it (#309 "Do we need to trim").
 - `try/catch` only around what throws. No catch that only rethrows `String(e)` (#152) **[check]**;
   an empty catch needs a comment saying why the data is optional **[check]**. Let errors reach
   Paperback (celarye on #210).
@@ -85,27 +111,35 @@ src/tests/<Name>.ts   the generated baseline, unchanged [check]
   does it, doesn't mean we have to replicate it"); celarye found the same code "tricky to follow".
 - Comments say why, in a line; no boilerplate (#238 "remove comments like this"), dividers
   **[check]**, JSDoc narration or commented-out code. No `console.*` **[check]**.
-- Names match what they hold (#185, #142); format with the repository's oxfmt, not an IDE
+- Do not move code that is not part of the change (#287 "makes diffing the change harder"), and let
+  oxfmt order the imports (#298).
+- Names match what they hold (#185, #142), and a form class ends in `Form` (#298) **[check]**; format with the repository's oxfmt, not an IDE
   formatter (#208, #246, #271).
 
 ## 4. Requests and Cloudflare
 
-- Every request goes through `Application.scheduleRequest` **[check]**; one fetch helper per
-  payload kind checks `response.status !== 200` (a 2xx range is a note **[check]**), decodes with
-  `Application.arrayBufferToUTF8String`, parses.
+- `makeRequest(request): Promise<string>` in `network.ts` is the only function that sends requests,
+  with no variants for HTML, JSON or an endpoint. It throws `CloudflareError` when the `cf-mitigated`
+  header is `challenge`, then an error with the status outside 200 to 299, and returns the decoded
+  body. **[guide] [check]** (We used to write one helper per payload kind and compare with 200.)
 - Send object bodies as `JSON.stringify(body)`: the bridge turns `0` into `false`. **[platform]
   [check, note]**
-- Rate limit every source: strict 1/s, balanced 3/s, loose 10/s **[policy]**; `bufferInterval` is
+- Rate limit every source. Use the site's published limit; without one start at strict 1/s, balanced
+  3/s or loose 10/s and adjust it to the site **[guide]**; `bufferInterval` is
   seconds; extensionless image URLs are not skipped by `ignoreImages` **[platform]**. No
   hand-rolled pacing (`173bccd`); `setTimeout` does not exist on the device **[check]**.
 - `interceptRequest` sets `referer` and `user-agent`; it runs on the first request only, so
   re-apply headers in `setRedirectHandler` when redirects need them (Mangago). **[platform]**
-- Detect Cloudflare once, in `interceptResponse`, and throw `CloudflareError` for the challenged
-  request (the site root for a JSON path). No second check elsewhere (#238). Every other catch on a
-  request path rethrows `CloudflareError`.
+- Detect Cloudflare once, in `makeRequest`, from the `cf-mitigated` header alone: celarye on #309
+  called the 403 and 503 statuses "not reliable". **[guide] [check]** We had it in
+  `interceptResponse`, and celarye said on #309 that this check may move back into an interceptor
+  so that image requests get it too: reread the guide before the next submission.
 - `cloudflareBypassCompleted(request, cookies, localStorage)` stores the cookies the site needs in
-  a `CookieStorageInterceptor({ storage: "stateManager" })` and resets memo promises
-  (`75274b7`). Cookies without `expires` do not survive a restart. **[platform]**
+  a `CookieStorageInterceptor({ storage: "stateManager" })` exported from `network.ts`; storing only
+  the `cf` ones was suggested on #309. Cookies without `expires` do not survive a restart.
+  **[platform]**
+- `processTitlesForUpdates` only when the site can tell which titles were updated without a request
+  for each one. **[guide]** Our Cloudflare probe in it goes when a source is submitted.
 - WebView requests bypass interceptors: rate limit and pass cookies yourself (MangaFire).
 
 ## 5. Discover, search and pagination
@@ -113,6 +147,8 @@ src/tests/<Name>.ts   the generated baseline, unchanged [check]
 - `getDiscoverSectionItems` is a thin switch or map on `section.id`; one parameterised handler
   covers sections that differ by a token (MangaFire). Section ids live in one `as const` `SECTIONS`
   object (niclim's HiveToons rewrite replaced `SECTION_*` constants).
+- Section and search items carry `contentRating` when the listing says enough to set it (template
+  `3354985`). No two sections share a title (celarye on #309).
 - **One request per section; never a detail request per card.** niclim removed HiveToons'
   `.slice(0, 8)` plus `Promise.all` detail fetch and mapped the listing payload. **[check, note]**
 - Paging follows the API's own signal; no `.slice()` caps or invented sizes; advanced search
@@ -168,20 +204,23 @@ src/tests/<Name>.ts   the generated baseline, unchanged [check]
 
 - `Application.setState(value, key)`, value first **[check, note]**; clear with `undefined`, not
   `""` (celarye on #196) **[check, note]**; `0` reads back as `false`.
-- No second cache over app state (#196 "no point having 2 layers of caching"), no in-memory `Map`
-  caches, no TTL for stable data. A taxonomy that does not change is a constant (`173bccd`); one
-  that does is `await (this.genresPromise ??= fetchGenres())`, reset on bypass (niclim; HiveToons).
+- No second cache over app state (#196 "no point having 2 layers of caching"), and no in-memory
+  cache at all: on #309 celarye had the home page cache removed, since caching belongs in the
+  toolchain. Request a changing taxonomy each time; one that never changes is a constant
+  (`173bccd`). This replaces the `genresPromise ??= fetchGenres()` memo niclim's guide used.
+  **[check]**
 - Tokens go in `getSecureState`/`setSecureState` (MangaDex).
 - `Application.invalidateDiscoverSections()` after settings that change Discover.
-- Settings accessors live in the forms layer; no `FormState` class (#156) **[check]**; do not pass
+- `forms.ts` has a get and a set function per setting, and nothing else reads or writes its key.
+  **[guide]** Settings accessors live in the forms layer; no `FormState` class (#156) **[check]**; do not pass
   the extension into a form (#156).
 
 ## 9. Forms and text
 
 - `SelectRow` takes `items` and `layout`; `options` is deprecated (MangaFire still uses it, so a
   note). **[check, note]** `maxItemCount` matches the selection.
-- Callbacks: `Application.Selector(this as ConcreteForm, "method")`; the object must stay
-  referenced. Rows filled from the network: fetch in `formDidAppear`, then `reloadForm()`.
+- Callbacks: `closureSelector(this, "id", async (value) => { … })` **[guide]**; older sources use
+  `Application.Selector(this as ConcreteForm, "method")`. The object must stay referenced. Rows filled from the network: fetch in `formDidAppear`, then `reloadForm()`.
 - Functional text is text: `Locked`, `English`; `★ 8.9` is fine. Merged sources still carry a lock
   emoji (HiveToons) and flag emoji (MangaFire), so emoji are a note, but `langCode` is an IETF code
   (#246). **[check, note]**
@@ -190,15 +229,20 @@ src/tests/<Name>.ts   the generated baseline, unchanged [check]
 
 ## 10. Tests, versions and commits
 
-- `src/tests/<Name>.ts` is exactly the generated baseline (#238 "no need to define custom manga
-  for test suite"). **[check]** Our deeper tests live in `test/unit/`, which never ships.
-- Every change bumps `version`; new sources start at `1.0.0-alpha.1`. **[policy] [check]**
+- `src/tests/<Name>.ts` is the generated baseline (#238 "no need to define custom manga
+  for test suite"). The one option allowed sets a method that needs a WebView to `false`:
+  `chapterProviding: { getChapters: [sourceManga], getChapterDetails: false }`. **[guide] [check]** Our deeper tests live in `test/unit/`, which never ships.
+- Bump `version` once per pull request, not per commit. **[guide]** A new source starts at `1.0.0`,
+  as celarye asked on #309, though the guide's example and every merged source are
+  `1.0.0-alpha.N`. Here every push bumps it. **[check]**
 - Commit type is the highest semver impact (celarye on #192); `type(Scope): summary`.
-- AI-assisted submission commits end with one trailer naming each tool and model, space-separated:
-  `Assisted-by: ClaudeCode:<model> Codex:<model>` (niclim on #192, #156); tick the template's AI box.
+- A person writes everything inkdex reads: commit messages, the pull request, replies. AI may
+  translate or correct a text the person wrote. **[guide]** The `Assisted-by: Tool:model` trailer
+  (#192) is optional since December 2026, and an agent is never a co-author.
 - A new source, removal, rename or domain change updates the README list (#185). **[check]**
-- Keep the branch linear: never merge `0.9/stable` into it (#156 "Why did you merge stable into
-  dev? no"); rebase, and expect a maintainer to squash or push to it.
+- Answer a review with new commits, so the reviewer sees what changed; do not rewrite reviewed ones.
+  **[guide]** Never merge `0.9/stable` into the branch (#156, #298): rebase when it conflicts.
+- Work from a feature branch; a PR from the fork's default branch "is an anti-pattern" (#298).
 
 ## Local listing presentation
 

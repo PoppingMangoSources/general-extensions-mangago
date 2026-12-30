@@ -3,7 +3,9 @@
 // and nothing else: every commit, not just the final diff, may touch only src/<Name>/,
 // src/tests/<Name>.ts and that source's README line, and the version must follow upstream's.
 //
-//   node scripts/check-submission.mjs --source <Name> [--head HEAD] [--base upstream/0.9/stable] [--cwd <dir>]
+//   node scripts/check-submission.mjs --source <Name> [--head HEAD] [--base upstream/0.9/stable] [--cwd <dir>] [--in-review]
+//
+// --in-review: a branch under review gets new commits instead of a rebase, so it may be behind.
 
 import { execFileSync } from "node:child_process";
 
@@ -22,17 +24,27 @@ export function allowedPath(name, file) {
   return file === "README.md" || file === `src/tests/${name}.ts` || file.startsWith(`src/${name}/`);
 }
 
-export function expectedVersion(upstreamVersion) {
-  if (!upstreamVersion) return "1.0.0-alpha.1";
-  const match = upstreamVersion.match(/^(.*-alpha\.)(\d+)$/);
-  return match ? `${match[1]}${Number(match[2]) + 1}` : undefined;
+// The versions a submission may carry, the usual one first.
+export function expectedVersions(upstreamVersion) {
+  if (!upstreamVersion) return ["1.0.0", "1.0.0-alpha.1"];
+  const [, core, , alpha] = upstreamVersion.match(/^(\d+\.\d+\.\d+)(-alpha\.(\d+))?$/) ?? [];
+  if (!core) return [];
+  if (alpha) return [`${core}-alpha.${Number(alpha) + 1}`, core];
+  const [major, minor, patch] = core.split(".").map(Number);
+  return [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`];
 }
 
-export function checkSubmission({ cwd, name, head = "HEAD", base = "upstream/0.9/stable" }) {
+export function checkSubmission({
+  cwd,
+  name,
+  head = "HEAD",
+  base = "upstream/0.9/stable",
+  inReview = false,
+}) {
   const problems = [];
   const mergeBase = tryRun(cwd, "merge-base", base, head);
   if (!mergeBase) return [`${head} shares no history with ${base}: build the branch from ${base}`];
-  if (mergeBase !== run(cwd, "rev-parse", base))
+  if (!inReview && mergeBase !== run(cwd, "rev-parse", base))
     problems.push(`${head} is not based on the current ${base}: rebase it`);
 
   const commits = run(cwd, "rev-list", "--reverse", `${mergeBase}..${head}`)
@@ -81,12 +93,12 @@ export function checkSubmission({ cwd, name, head = "HEAD", base = "upstream/0.9
     }
   }
 
-  const upstreamVersion = version(tryRun(cwd, "show", `${base}:src/${name}/pbconfig.ts`));
+  const upstreamVersion = version(tryRun(cwd, "show", `${mergeBase}:src/${name}/pbconfig.ts`));
   const headVersion = version(tryRun(cwd, "show", `${head}:src/${name}/pbconfig.ts`));
-  const wanted = expectedVersion(upstreamVersion);
-  if (headVersion !== wanted) {
+  const wanted = expectedVersions(upstreamVersion);
+  if (!wanted.includes(headVersion)) {
     problems.push(
-      `version is ${headVersion}; upstream has ${upstreamVersion ?? "no such source"}, so the submission should be ${wanted}`,
+      `version is ${headVersion}; upstream has ${upstreamVersion ?? "no such source"}, so the submission should be ${wanted.join(" or ")}`,
     );
   }
   if (!upstreamVersion && !changed.includes("README.md"))
@@ -101,6 +113,7 @@ function main(argv) {
     else if (argv[i] === "--head") options.head = argv[++i];
     else if (argv[i] === "--base") options.base = argv[++i];
     else if (argv[i] === "--cwd") options.cwd = argv[++i];
+    else if (argv[i] === "--in-review") options.inReview = true;
   }
   if (!options.name) {
     console.error(
@@ -116,6 +129,12 @@ function main(argv) {
       : `${options.name}: submission scope is clean.`,
   );
   return problems.length ? 1 : 0;
+}
+
+// The source a submission branch is about, read from the files it changes.
+export function submittedSource({ cwd, head = "HEAD", base = "upstream/0.9/stable" }) {
+  const files = run(cwd, "diff", "--name-only", `${base}...${head}`, "--", "src").split("\n");
+  return files.map((file) => file.match(/^src\/([^/]+)\/pbconfig\.ts$/)?.[1]).find(Boolean);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = main(process.argv.slice(2));

@@ -13,22 +13,25 @@ our Aidoku fork: sources mature here on `0.9/test`, then go upstream one per pul
 
 ## Building the branch
 
+inkdex wants every commit message, PR text and reply written by a person, and closes pull requests
+or bans contributors over it. So the person words the message and the script takes it as given; an
+agent lists what changed, in plain facts, and may fix the spelling of what they wrote.
+
 ```sh
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "feat: Add <Name>" -b "<what it covers>" --assisted-by "ClaudeCode:<model>"
-PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "fix(<Name>): <summary>" -b "<what broke and how it is fixed>" --topic <words> --assisted-by "ClaudeCode:<model> Codex:<model>" --push
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<their subject>" -b "<their body>"
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<their subject>" --topic <words> --push
+PATH=/opt/node24/bin:$PATH scripts/pr-branch.sh <Name> -m "<their subject>" --add --push   # after a review
 ```
 
-`--assisted-by` takes every tool that helped, each `Tool:model`, space-separated; the script
-writes one `Assisted-by:` trailer at the end of the message, the format niclim asked for on #192.
-Use `--no-ai` only when no agent touched the change.
+`--assisted-by "Tool:model Tool:model"` adds the optional `Assisted-by:` trailer.
 
 It creates a worktree on `upstream/0.9/stable`, copies only `src/<Name>/` and
 `src/tests/<Name>.ts` from `--from` (default `HEAD`), sets the version (a new source
-`1.0.0-alpha.1`; an upstream one upstream's alpha + 1), adds the README entry in alphabetical
-order, then runs upstream's own `npm ci` and `conformance`, our source rules, the live tests
+`1.0.0`, an upstream one the next after upstream's; `--version` overrides it), adds the README entry in alphabetical
+order, then runs upstream's own `npm ci` and `conformance`, our source rules with `--submission`, the live tests
 through `check-tests.mjs`, and `check-submission.mjs`. The branch is `feature/<name>` for a new
 source and `fix/<name>-<topic>` for an upstream one (inkdex's own is `fix/mangafire-ratelimit-2`), made only when the person is ready to submit. It
-commits as Popmango Extensions, unsigned, with the `Assisted-by` trailer and nothing else: never
+commits as Popmango Extensions, unsigned: never
 a `Co-Authored-By`, session link or "Generated with" line in the commit or the PR text. It pushes
 only with `--push` and never opens a PR.
 
@@ -38,6 +41,7 @@ if the version is wrong.
 
 ## Before opening the PR
 
+- Reread inkdex's CONTRIBUTING.md and its AGENTS.md: both changed a lot in December 2026.
 - Read `review.md` against `git diff upstream/0.9/stable feature/<name>`.
 - If the source is on a generic theme, it goes to that theme's repository instead.
 - Check the README URL the script inserted.
@@ -45,12 +49,16 @@ if the version is wrong.
   in one to three sentences, every box honestly, the AI-assistance box. Say what was exercised
   on a device and what was not. Explain a deliberate departure from a merged pattern (a
   hardcoded genre list because the API has none, as on AllManga #238).
-- The person opens the PR. Draft the description for them; do not post it.
+- The person writes and opens the PR.
+- **Inkdex Compliance** (`inkdex-compliance.yaml`) runs inkdex's own checks on a pushed submission
+  branch before the PR exists: types, lint, format, licences, bundle, our scope and strict source
+  rules, and the live tests as a report. `pr-branch.sh --push` starts it when `gh` can.
 
 ## Review rounds
 
 - Each comment gets a change or a reasoned reply. Fix on `0.9/test` first (with a bump there),
-  then rebuild or add a commit to the submission branch; push with `--force-with-lease`.
+  then `pr-branch.sh --add`, which puts it on the submission branch as a new commit and pushes without
+  force. Answer every open comment, the older ones too (celarye, #309).
 - Fetch the branch first: maintainers push to contributors' branches (niclimcy pushed
   `c064615` onto `feature/allmanga` and rewrote HiveToons in place). Their commit is the fix to
   copy back to `0.9/test`; read it as a review (`evidence.md` lists what each rewrite removed).
