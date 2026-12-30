@@ -99,6 +99,8 @@ NODE
   echo "Added README entry - [$NAME](${URL:-?}). Check the URL is the site's home page."
 fi
 
+# inkdex's install runs husky, which would switch off the hooks of every worktree of this clone.
+export HUSKY=0
 # inkdex's template has the badges package, but general-extensions does not yet.
 if grep -q '@inkdex/extension-badges' "src/$NAME/pbconfig.ts" && ! grep -q '@inkdex/extension-badges' package.json; then
   npm install --silent --save-dev @inkdex/extension-badges@^1.0.0
