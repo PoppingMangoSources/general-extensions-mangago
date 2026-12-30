@@ -78,7 +78,8 @@ older sources are brought up to it when they are next submitted, not all at once
 request, passes the body to a parser and adds what it already knows. `models.ts`: every type and
 constant. `network.ts`: the rate limiter, the interceptors and `makeRequest`, the only function that sends
 requests. `parsers.ts`: functions that take only a response body. `forms.ts`: the forms, and a get and set
-function per setting. `utils.ts` almost never. `pbconfig.ts`, `static/icon.png`. A file too large to
+function per setting; with both a search and a settings form it is `forms/search.ts` and
+`forms/settings.ts` (owner). `utils.ts` almost never. `pbconfig.ts`, `static/icon.png`. A file too large to
 navigate may become a directory of the same name; no other top-level names.
 
 **Function-based design (niclim).** Parsers and API logic are free functions, written as `function`

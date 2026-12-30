@@ -219,6 +219,9 @@ src/tests/<Name>.ts   the generated baseline [check]
 - Tokens go in `getSecureState`/`setSecureState` (MangaDex).
 - `Application.invalidateDiscoverSections()` after settings that change Discover.
 - `forms.ts` has a get and a set function per setting, and nothing else reads or writes its key.
+  A source with both a search and a settings form splits it into `forms/search.ts` and `forms/settings.ts`,
+  settings accessors in the second (owner, 2026-12-30; five merged sources do, AllManga and MangaFire among them).
+  The guide keeps a directory for a file too large to navigate, so fold it back if a reviewer asks.
   **[guide]** Settings accessors live in the forms layer; no `FormState` class (#156) **[check]**; do not pass
   the extension into a form (#156).
 
