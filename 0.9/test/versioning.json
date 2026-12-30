@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-28T03:46:40.137Z",
+  "buildTime": "2026-12-30T16:47:37.309Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -335,10 +335,10 @@
     {
       "name": "NovelArchive",
       "description": "Extension that pulls content from novelarchive.st.",
-      "version": "1.0.0-alpha.63",
+      "version": "1.0.0-alpha.64",
       "icon": "icon.png",
       "language": "en",
-      "contentRating": "ADULT",
+      "contentRating": "SAFE",
       "capabilities": [
         1,
         16,
@@ -346,13 +346,7 @@
         64,
         32
       ],
-      "badges": [
-        {
-          "label": "Novel",
-          "textColor": "#ffffff",
-          "backgroundColor": "#3baf4b"
-        }
-      ],
+      "badges": [],
       "developers": [
         {
           "name": "Popmango",
