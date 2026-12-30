@@ -48,6 +48,17 @@ try {
   if (!base || /^0+$/.test(base)) base = "origin/0.9/test";
   git("rev-parse", "--verify", `${base}^{commit}`);
   for (const command of ["conformance", "check:docs", "test:scripts"]) run("npm", ["run", command]);
+  if (
+    git(
+      "diff",
+      "--name-only",
+      base,
+      "--",
+      "scripts/*check-sources*",
+      "scripts/check-rule-tests.mjs",
+    )
+  )
+    run("npm", ["run", "check:rules"]);
   // Stable mirrors upstream code; its source rules and unit tests belong to upstream.
   if (branch !== "0.9/stable") {
     run("npm", ["run", "test:unit"]);

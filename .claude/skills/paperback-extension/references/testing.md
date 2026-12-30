@@ -16,6 +16,8 @@ npm run check:docs                        # AGENTS.md == CLAUDE.md, skill copies
 - Format one source with `npx oxfmt src/<Name>`. oxfmt formats Markdown too. Never Prettier.
 - `node scripts/check-sources.mjs` with no names reports the backlog; fix what you touch.
   `--calibrate --root <inkdex clone>` counts each rule over merged code.
+- `npm run check:rules` switches each source rule off in turn and fails when no test notices; the full
+  gate runs it when the checker or its tests change.
 
 ## Unit tests (`test/unit/<Name>.test.ts`)
 
@@ -50,6 +52,11 @@ npm run test:check -- <Name>
 - **Throwaway deep test**: to see real values, temporarily replace the test file with one that
   calls the methods and logs results, run it, read `bundles/tests.json` (console output is captured
   per test), then restore the generated file. `check-sources.mjs` fails if you forget.
+- **See the images**: `npm run preview -- <Name> [--title <mangaId>]` runs every Discover section, one
+  title, its chapters and its first and last pages, fetching each image through the source's own
+  interceptors, and writes `bundles/preview/<Name>/sheet.png`. Open the sheet and send it to the
+  person. It exits 2 with `BLOCKED` on a Cloudflare challenge, which is unverified. The Source
+  Preview workflow runs the same from GitHub's network and keeps the sheet for a week.
 - The sandbox reaches some sites (XCOMIC passed six tests on 2026-11-02). A network or Cloudflare
   failure is unverified, not a pass and not a source bug: name it.
 - Novel chapters: dump the `html` and run `xmllint --noout` on it; it is the same parser as the
@@ -74,3 +81,12 @@ source version, app build, title and chapter exercised. Not exercised means unve
 Count the requests each operation makes (search page, details, chapters, reader, each section).
 pirate.vodka budgets about 12 document and 3 image requests for a full default run per source; a
 source needing many more is fanning out.
+
+## Comparing two versions of a source
+
+`npm run compare -- <Name> [ref]` runs the source at `ref` and the working copy on the same
+responses and prints what the reader would see change. `scripts/review-source.sh` runs it too.
+Responses come from `test/responses/<Name>.json` (URL path to body), and from the live site for any
+other path. Save invented bodies there when Cloudflare blocks the site, covering the odd shapes the
+source handles: a missing number, a duplicate title, a relative image. It prints and never fails:
+a difference can be wanted, so read each line.

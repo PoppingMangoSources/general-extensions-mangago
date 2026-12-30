@@ -6,9 +6,11 @@
 #
 #   scripts/pr-branch.sh <Name> -m "<commit subject>" [-b "<commit body>"] [--topic <words>]
 #     [--from <ref>] [--version <x.y.z>] [--assisted-by "<Tool:model>"] [--add] [--push]
+#     [--site-blocked]
 #
 # New source: branch feature/<name>, version 1.0.0. Upstream source: branch fix/<name>[-<topic>],
 # the version after upstream's. --add puts a review fix on the pushed branch as a new commit.
+# --site-blocked goes on when Cloudflare alone stopped the live tests, which the PR has to mention.
 # inkdex wants commit messages and pull requests written by a person, so the message is the
 # person's own words, and the script never opens a pull request.
 set -euo pipefail
@@ -21,6 +23,7 @@ TOPIC=""
 TRAILER=""
 WANTED_VERSION=""
 ADD=0
+SITE_BLOCKED=0
 FROM=HEAD
 PUSH=0
 while [ $# -gt 0 ]; do
@@ -31,13 +34,14 @@ while [ $# -gt 0 ]; do
     --assisted-by) TRAILER="Assisted-by: $2"; shift 2 ;;
     --version) WANTED_VERSION=$2; shift 2 ;;
     --add) ADD=1; shift ;;
+    --site-blocked) SITE_BLOCKED=1; shift ;;
     --from) FROM=$2; shift 2 ;;
     --push) PUSH=1; shift ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) NAME=$1; shift ;;
   esac
 done
-[ -n "$NAME" ] && [ -n "$SUBJECT" ] || { sed -n '2,14p' "$0" >&2; exit 2; }
+[ -n "$NAME" ] && [ -n "$SUBJECT" ] || { sed -n '2,16p' "$0" >&2; exit 2; }
 case "$(node -p 'process.versions.node.split(".")[0]')" in
   2[4-9]|[3-9][0-9]) ;;
   *) echo "Node 24+ is required (CI uses 24; tests need its globals). Try PATH=/opt/node24/bin:\$PATH." >&2; exit 2 ;;
@@ -101,7 +105,10 @@ npm run --silent conformance
 node "$ROOT/scripts/check-sources.mjs" --submission --root "$WORKTREE" "$NAME"
 npm test --silent -- "$NAME" >/dev/null || true
 node "$ROOT/scripts/check-tests.mjs" --report bundles/tests.json "$NAME" || {
-  echo "Tests failed. If the failure is the live site or this sandbox's network, say so in the PR; otherwise fix the source first." >&2
+  # inkdex accepts a test stopped by the site when the pull request says so.
+  [ $? = 3 ] && [ "$SITE_BLOCKED" = 1 ]
+} || {
+  echo "Tests failed. If the failure is the live site or this sandbox's network, say so in the PR (--site-blocked goes on past Cloudflare); otherwise fix the source first." >&2
   exit 1
 }
 

@@ -9,7 +9,11 @@ const pass = {
 };
 
 void test("a passing report has no problems", () => {
-  assert.deepEqual(summarize({ Demo: pass }, ["Demo"]), { passed: 1, problems: [] });
+  assert.deepEqual(summarize({ Demo: pass }, ["Demo"]), {
+    passed: 1,
+    problems: [],
+    blocked: false,
+  });
 });
 
 void test("a failed test, a bundle error and a missing source are all problems", () => {
@@ -24,6 +28,14 @@ void test("a failed test, a bundle error and a missing source are all problems",
   assert.equal(problems.length, 3);
   assert.ok(problems.some((p) => p.includes("Missing")));
   assert.ok(problems.some((p) => p.includes("HTTP 403")));
+});
+
+void test("only a run stopped by nothing but Cloudflare is blocked", () => {
+  const challenge = { name: "getChapters", status: "fail", error: "Cloudflare", cloudflare: true };
+  const broken = { name: "getChapters", status: "fail", error: "TypeError" };
+  assert.equal(summarize({ Demo: { tests: [challenge] } }).blocked, true);
+  assert.equal(summarize({ Demo: { tests: [challenge, broken] } }).blocked, false);
+  assert.equal(summarize({ Demo: { tests: [broken] } }).blocked, false);
 });
 
 void test("a source that ran no tests is a problem", () => {

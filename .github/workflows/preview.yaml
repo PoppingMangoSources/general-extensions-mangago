@@ -1,0 +1,41 @@
+name: Source Preview
+
+# Runs one source against its live site from GitHub's network and keeps a contact sheet of its
+# covers and pages. By hand only, because the site decides whether it answers.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Source directory name, such as XCOMIC
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Branch
+        uses: actions/checkout@v6
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Dependencies
+        run: npm ci
+      - name: Preview
+        run: npm run preview -- "$NAME"
+        env:
+          NAME: ${{ inputs.source }}
+      - name: Upload Sheet
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: preview
+          path: bundles/preview
+          retention-days: 7

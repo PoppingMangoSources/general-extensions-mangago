@@ -4,6 +4,11 @@ Read the diff against each line before calling a source done or opening a PR.
 `scripts/review-source.sh <Name>` prints the bold lines as a checklist. A line you cannot answer
 from the code or a live response is unverified: say so.
 
+## Nothing lost
+
+- **`npm run compare` shows no unexplained difference** in rows, cards, details, chapters, text, forms or sorts.
+- **The old unit tests still pass or were ported**; each removed one has a named reason.
+
 ## Request cost
 
 - **Each Discover section makes one request.** No `Promise.all` over cards for details.

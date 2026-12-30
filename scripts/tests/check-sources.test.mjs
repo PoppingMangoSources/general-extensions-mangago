@@ -259,6 +259,45 @@ void test("pbconfig version, language and main export are checked", () => {
   );
 });
 
+void test("a missing file, a renamed icon and an icon that is not a PNG are found", () => {
+  const config = (icon) =>
+    `${HEADER}export default { version: "1.0.0-alpha.1", language: "en", icon: "${icon}" };\n`;
+  assert.ok(rules(makeRepo({ "src/Demo/pbconfig.ts": config("logo.png") })).includes("structure"));
+  const renamed = makeRepo({
+    "src/Demo/pbconfig.ts": config("logo.png"),
+    "src/Demo/static/logo.png": PNG,
+  });
+  assert.deepEqual(rules(renamed), ["icon-name"]);
+  assert.ok(rules(makeRepo({ "src/Demo/static/icon.png": "GIF89a" })).includes("icon"));
+});
+
+void test("a directory holding one file is a note", () => {
+  const one = { "src/Demo/forms/settings.ts": `${HEADER}export class SettingsForm {}\n` };
+  const two = { ...one, "src/Demo/forms/search.ts": `${HEADER}export class SearchForm {}\n` };
+  assert.ok(rules(makeRepo(one)).includes("single-file-dir"));
+  assert.ok(!rules(makeRepo(two)).includes("single-file-dir"));
+});
+
+for (const [rule, bad, good] of [
+  ["parse-time-date", "const date = new Date();", "const date = new Date(item.updated);"],
+  ["fan-out", "await Promise.all(cards.map(load));", "await Promise.all([a(), b()]);"],
+  [
+    "mixed-declarations",
+    "export const a = () => 1;\nexport function b() {}",
+    "export function a() {}\nexport function b() {}",
+  ],
+  [
+    "set-state-order",
+    'Application.setState("hide_adult", value);',
+    'Application.setState(value, "hide_adult");',
+  ],
+]) {
+  void test(`${rule} is a note`, () => {
+    assert.ok(rules(withFile(`${bad}\n`)).includes(rule));
+    assert.ok(!rules(withFile(`${good}\n`)).includes(rule));
+  });
+}
+
 void test("a non-square icon and a missing README entry fail", () => {
   const wide = Buffer.from(PNG);
   wide.writeUInt32BE(128, 16);

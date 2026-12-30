@@ -42,6 +42,9 @@ if [ -f "test/unit/$NAME.test.ts" ]; then
   step "unit tests" node --import ./scripts/ts-resolve.mjs --test "test/unit/$NAME.test.ts"
 fi
 echo
+echo "== what readers see that changed since $BASE (explain each line or restore it)"
+node scripts/compare-source.mjs "$NAME" "$MERGE_BASE" || true
+echo
 echo "== merged patterns (read each feature's newest example before keeping a different shape)"
 node scripts/upstream-usage.mjs "$NAME" || true
 if [ "$SKIP_TESTS" = 0 ]; then
