@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks that a branch meant for an inkdex/general-extensions pull request carries one source
 // and nothing else: every commit, not just the final diff, may touch only src/<Name>/,
-// src/tests/<Name>.ts and that source's README line, and the version must follow upstream's.
+// src/tests/<Name>.ts and that source's README line, and the version must follow upstream's. The one
+// package change allowed is adding inkdex's own badges, which their template has.
 //
 //   node scripts/check-submission.mjs --source <Name> [--head HEAD] [--base upstream/0.9/stable] [--cwd <dir>] [--in-review]
 //
@@ -22,6 +23,21 @@ const version = (text) => text?.match(/\bversion:\s*["'`]([^"'`]+)["'`]/)?.[1];
 
 export function allowedPath(name, file) {
   return file === "README.md" || file === `src/tests/${name}.ts` || file.startsWith(`src/${name}/`);
+}
+
+const BADGES = "@inkdex/extension-badges";
+
+/** Whether a package file differs between two commits only by the added badges package. */
+function onlyAddsBadges(cwd, file, from, to) {
+  if (file !== "package.json" && file !== "package-lock.json") return false;
+  const [before, after] = [from, to].map((ref) =>
+    JSON.parse(tryRun(cwd, "show", `${ref}:${file}`) ?? "{}"),
+  );
+  const root = file === "package.json" ? after : after.packages?.[""];
+  if (!root?.devDependencies?.[BADGES]) return false;
+  delete root.devDependencies[BADGES];
+  delete after.packages?.[`node_modules/${BADGES}`];
+  return JSON.stringify(before) === JSON.stringify(after);
 }
 
 // The versions a submission may carry, the usual one first.
@@ -81,13 +97,15 @@ export function checkSubmission({
     )
       .split("\n")
       .filter(Boolean)) {
-      if (!allowedPath(name, file)) problems.push(`${short} touches ${file}, outside ${name}`);
+      if (!allowedPath(name, file) && !onlyAddsBadges(cwd, file, `${commit}^`, commit))
+        problems.push(`${short} touches ${file}, outside ${name}`);
     }
   }
 
   const changed = run(cwd, "diff", "--name-only", mergeBase, head).split("\n").filter(Boolean);
   for (const file of changed)
-    if (!allowedPath(name, file)) problems.push(`the branch changes ${file}, outside ${name}`);
+    if (!allowedPath(name, file) && !onlyAddsBadges(cwd, file, mergeBase, head))
+      problems.push(`the branch changes ${file}, outside ${name}`);
 
   if (changed.includes("README.md")) {
     const diff = run(cwd, "diff", "-U0", mergeBase, head, "--", "README.md")

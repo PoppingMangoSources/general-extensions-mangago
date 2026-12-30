@@ -99,7 +99,14 @@ NODE
   echo "Added README entry - [$NAME](${URL:-?}). Check the URL is the site's home page."
 fi
 
-npm ci --silent
+# inkdex's template has the badges package, but general-extensions does not yet.
+if grep -q '@inkdex/extension-badges' "src/$NAME/pbconfig.ts" && ! grep -q '@inkdex/extension-badges' package.json; then
+  npm install --silent --save-dev @inkdex/extension-badges@^1.0.0
+  git add package.json package-lock.json
+  echo "Added @inkdex/extension-badges to the package files: the guide says to ask before adding a dependency."
+else
+  npm ci --silent
+fi
 npx oxfmt "src/$NAME" "src/tests/$NAME.ts" README.md >/dev/null
 npm run --silent conformance
 node "$ROOT/scripts/check-sources.mjs" --submission --root "$WORKTREE" "$NAME"

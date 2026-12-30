@@ -591,6 +591,8 @@ void test("a language tag may have a region in capitals, but not a name or a fla
 void test("the description is the guide's sentence, except in another language", () => {
   const good = 'description: "Extension that pulls content from ext-website.com."';
   assert.ok(!configRules(good).includes("pbconfig-description"));
+  const longer = good.replace('."', '. Turn on Hide MTL to hide the MTL."');
+  assert.ok(!configRules(longer).includes("pbconfig-description"));
   assert.ok(configRules('description: "Reads novels."').includes("pbconfig-description"));
   assert.ok(
     !configRules('language: "fr", description: "Lit des mangas."').includes("pbconfig-description"),
