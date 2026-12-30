@@ -2,42 +2,14 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type SortingOption } from "@paperback/types";
+import type { Chapter, ContentRating, SortingOption, Tag } from "@paperback/types";
 
 export const DOMAIN = "https://mkissa.to";
-export const MIRROR_HOSTS = ["mkissa.to", "allmanga.to"];
 export const API_URL = "https://api.mkissa.net/api";
-
-export const THUMBNAIL_CDN = "https://wp.youtube-anime.com/aln.youtube-anime.com/";
 export const IMAGE_CDN = "https://wp.youtube-anime.com";
-export const DEFAULT_IMAGE_SERVER = "https://ytimgf.youtube-anime.com/";
+export const IMAGE_SERVER = "https://ytimgf.youtube-anime.com";
 
-export const LIMIT = 20;
-
-export const IMAGE_QUALITY_KEY = "allmanga-image-quality";
-export const SHOW_ADULT_KEY = "allmanga-show-adult";
-export const IMAGE_QUALITY_DEFAULT = "original";
-
-export const SECTION_POPULAR = "popular";
-export const SECTION_POPULAR_WEEK = "popular_week";
-export const SECTION_POPULAR_MONTH = "popular_month";
-export const SECTION_LATEST = "latest";
-export const SECTION_RECOMMENDED = "recommended";
-export const SECTION_GENRES = "genres";
-
-export type PageMetadata = {
-  page?: number;
-};
-
-export type SearchMetadata = {
-  country?: string[];
-  genres?: Record<string, "included" | "excluded">;
-};
-
-export type OptionItem = {
-  id: string;
-  value: string;
-};
+export const PAGE_SIZE = 20;
 
 export const POPULAR_QUERY = `query($type: VaildPopularTypeEnumType!, $size: Int!, $page: Int, $dateRange: Int, $allowAdult: Boolean, $allowUnknown: Boolean) {
   queryPopular(type: $type, size: $size, dateRange: $dateRange, page: $page, allowAdult: $allowAdult, allowUnknown: $allowUnknown) {
@@ -82,112 +54,26 @@ export const PAGES_QUERY = `query($mangaId: String!, $translationType: VaildTran
   }
 }`;
 
-export interface GraphQLResponse<T> {
-  data?: T;
-  errors?: { message: string }[];
-}
-
-export interface DateParts {
-  year?: number | null;
-  month?: number | null;
-  date?: number | null;
-  hour?: number | null;
-  minute?: number | null;
-  second?: number | null;
-}
-
-export interface MangaCard {
-  _id: string;
-  name: string;
-  thumbnail?: string | null;
-  englishName?: string | null;
-  nativeName?: string | null;
-  score?: number | null;
-  availableChapters?: { sub?: number | null } | null;
-  availableChaptersDetail?: AvailableChaptersDetail | null;
-  lastChapterDate?: { sub?: DateParts | null } | null;
-}
-
-export interface PopularData {
-  queryPopular: {
-    recommendations: {
-      anyCard?: MangaCard | null;
-      pageStatus?: { views?: string | null } | null;
-    }[];
-  };
-}
-
-export interface SearchData {
-  mangas: { edges: MangaCard[] };
-}
-
-export interface RandomData {
-  queryRandomRecommendation?: MangaCard[] | null;
-}
-
-export interface MangaDetail {
-  _id: string;
-  name: string;
-  thumbnail?: string | null;
-  description?: string | null;
-  authors?: string[] | null;
-  genres?: string[] | null;
-  tags?: string[] | null;
-  status?: string | null;
-  altNames?: string[] | null;
-  englishName?: string | null;
-  type?: string | null;
-}
-
-export interface DetailsData {
-  manga: MangaDetail;
-}
-
-export interface AvailableChaptersDetail {
-  sub?: string[];
-}
-
-export interface EpisodeInfo {
-  episodeIdNum: number | string;
-  notes?: string | null;
-  uploadDates?: { sub?: string | null } | null;
-}
-
-export interface ChaptersData {
-  manga: {
-    _id: string;
-    name: string;
-    availableChaptersDetail?: AvailableChaptersDetail | null;
-  };
-  episodeInfos?: EpisodeInfo[] | null;
-}
-
-export type PictureUrl = string | { url?: string | null };
-
-export interface ChapterPageEdge {
-  streamerId?: string | null;
-  pictureUrlHead?: string | null;
-  pictureUrls?: PictureUrl[] | null;
-}
-
-export interface PagesData {
-  chaptersForRead?: { edges: ChapterPageEdge[] } | null;
-}
-
 export const SORTING_OPTIONS: SortingOption[] = [
   { id: "", label: "Update" },
   { id: "Name_ASC", label: "Name Ascending" },
   { id: "Name_DESC", label: "Name Descending" },
 ];
 
-export const COUNTRY_OPTIONS: OptionItem[] = [
-  { id: "ALL", value: "All" },
-  { id: "JP", value: "Japan" },
-  { id: "CN", value: "China" },
-  { id: "KR", value: "Korea" },
+export const COUNTRIES: Tag[] = [
+  { id: "ALL", title: "All" },
+  { id: "JP", title: "Japan" },
+  { id: "CN", title: "China" },
+  { id: "KR", title: "Korea" },
 ];
 
-export const GENRE_OPTIONS: string[] = [
+export const IMAGE_QUALITIES: Tag[] = [
+  { id: "original", title: "Original" },
+  { id: "800", title: "Wp-800" },
+  { id: "480", title: "Wp-480" },
+];
+
+export const GENRES = [
   "4 Koma",
   "Action",
   "Adult",
@@ -258,16 +144,106 @@ export const GENRE_OPTIONS: string[] = [
   "Zombies",
 ];
 
-// A tag has to match exactly, as in `format:long_strip`, so its id decodes back to the name.
-export function genreId(name: string): string {
-  return GENRE_OPTIONS.includes(name)
-    ? name.replace(/[^A-Za-z0-9]+/g, "_")
-    : encodeURIComponent(name).replace(
-        /[!'*~]/g,
-        (character) => `%${character.charCodeAt(0).toString(16)}`,
-      );
-}
+export type GenreStates = Record<string, "included" | "excluded">;
 
-export const GENRE_NAME_BY_ID: Record<string, string> = Object.fromEntries(
-  GENRE_OPTIONS.map((name) => [genreId(name), name]),
-);
+export type PageMetadata = {
+  page: number;
+};
+
+export type SearchMetadata = {
+  country?: string[];
+  genres?: GenreStates;
+};
+
+export type GraphQLResponse<T> = {
+  data?: T | null;
+  errors?: { message: string }[];
+};
+
+export type MangaCard = {
+  _id: string;
+  name: string;
+  englishName?: string | null;
+  thumbnail?: string | null;
+  score?: number | null;
+  availableChapters?: { sub?: number | null } | null;
+  availableChaptersDetail?: { sub?: string[] } | null;
+  lastChapterDate?: {
+    sub?: {
+      year?: number | null;
+      month?: number | null;
+      date?: number | null;
+      hour?: number | null;
+      minute?: number | null;
+      second?: number | null;
+    } | null;
+  } | null;
+};
+
+export type PopularData = {
+  queryPopular: {
+    recommendations: {
+      anyCard?: MangaCard | null;
+      pageStatus?: { views?: string | null } | null;
+    }[];
+  };
+};
+
+export type RandomData = {
+  queryRandomRecommendation?: MangaCard[] | null;
+};
+
+export type MangaListData = {
+  mangas: { edges: MangaCard[] };
+};
+
+export type DetailsData = {
+  manga?: {
+    _id: string;
+    name: string;
+    englishName?: string | null;
+    altNames?: string[] | null;
+    thumbnail?: string | null;
+    description?: string | null;
+    authors?: string[] | null;
+    genres?: string[] | null;
+    tags?: string[] | null;
+    status?: string | null;
+    type?: string | null;
+  } | null;
+};
+
+export type ChaptersData = {
+  manga?: { availableChaptersDetail?: { sub?: string[] } | null } | null;
+  episodeInfos?:
+    | {
+        episodeIdNum: number | string;
+        notes?: string | null;
+        uploadDates?: { sub?: string | null } | null;
+      }[]
+    | null;
+};
+
+export type PagesData = {
+  chaptersForRead?: {
+    edges: {
+      streamerId?: string | null;
+      pictureUrlHead?: string | null;
+      pictureUrls?: (string | { url?: string | null })[] | null;
+    }[];
+  } | null;
+};
+
+export type ParsedManga = {
+  mangaId: string;
+  title: string;
+  imageUrl: string;
+  contentRating: ContentRating;
+  score: string | undefined;
+  views: string | undefined;
+  chapterCount: number | undefined;
+  latestChapter: string | undefined;
+  publishDate: Date | undefined;
+};
+
+export type ParsedChapter = Omit<Chapter, "sourceManga">;

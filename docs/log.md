@@ -125,3 +125,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   toolchain's `suite.ts`, which is ignored as inkdex does. The pre-push gate missed it because installing
   packages in a submission worktree ran inkdex's husky setup and changed `core.hooksPath` for the whole clone;
   `pr-branch.sh` now sets `HUSKY=0`, and `setup-git.mjs` saves a relative path that holds in every worktree.
+- 2026-12-30: AllManga (alpha.7) moved to inkdex's December guide. The web view fetches the site's page itself when the app's request fails, waits up to 45 seconds plus the human check's own 20, and resized image links keep an existing query.

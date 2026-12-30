@@ -2,7 +2,7 @@
 title: AllManga
 type: subsystem
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-30
 sources:
   - code: src/AllManga/
   - code: test/unit/AllManga.test.ts
@@ -11,8 +11,8 @@ verified_at: pending
 ---
 
 The source is merged in inkdex; this copy is its `0.9/stable` version plus the fixes below,
-published here so they can be tried on a device before they go upstream. Everything here was
-checked against the live site on 2026-12-22, from this machine, not on a device.
+in the shape of inkdex's December 2026 guide. Everything here was checked against the live site on
+2026-12-22 and 2026-12-30, from this machine, not on a device.
 
 ## Chapter pages
 
@@ -22,19 +22,26 @@ checked against the live site on 2026-12-22, from this machine, not on a device.
   `/robots.txt`, after about 20 seconds.
 - `POST https://api.mkissa.net/api` with `chaptersForRead` returns the same servers and pages
   unsigned, with no page load, in under a second. `api.allanime.day` answers the same.
-- When the API asks for a human check, `utils/webView.ts` loads the site's `/manga` page, routes
-  inside it to the chapter and captures what the site decodes. In Chromium this took 3 to 5
-  seconds; once the site's page met the check itself and passed it unaided, and once it showed one
-  that needs a person, which the source reports as an error.
+- When the API asks for a human check, `utils.ts` loads the site's `/manga` page, routes inside it to
+  the chapter and captures what the site decodes. In Chromium this took 3 to 5 seconds. The site's
+  page sometimes meets the check itself: it can pass unaided, or need a person, which the source
+  reports as an error after 20 seconds.
+- `executeInWebView` takes HTML, not an address. When the app's own request for `/manga` fails, the
+  web view gets an empty page on the site's address that fetches `/manga` and writes it into itself
+  with `document.write`, which keeps the capture in place. Chapter 341 opened this way with 20 pages.
+- The page keeps a clean `JSON.parse` in two ways: a window property with a changing name, and a new
+  iframe while it boots. The script takes the property when it finds the name, and hides the window
+  of iframes made while the page is loading, which is all the fallback has.
 
 > ⚠️ `NEED_CAPTCHA` belongs to the IP address and does not clear by waiting: over one kept-open
-> connection it came after 6 quick chapters and was still there 200 seconds later. This machine
+> connection it came after 6 quick chapters and was still there 200 seconds later. On 2026-12-30 it came on
+> chapter 2, and five retries over 25 seconds did not clear it. This machine
 > leaves from several addresses, so separate requests make it look as if it clears in seconds.
 > Measure any limit over a single connection.
 
 > ⚠️ Every query, lists included, can answer `Too many requests, please try again in N seconds.` as
 > a 200 with `errors`. `makeRequest` waits that long and retries. The human check was only seen on
-> chapters: lists and details still answered while it was up.
+> chapters: lists and details still answered while it was up. A rejected query is a 400.
 
 > ⚠️ A chapter lists several servers. `streamerId: "allanime"` is the site's own
 > (`ytimgf.youtube-anime.com`) and was on every chapter sampled. `mangalife` heads were
@@ -50,3 +57,6 @@ checked against the live site on 2026-12-22, from this machine, not on a device.
 - `type` is empty on about a quarter of titles, so the `format:long_strip` tag also marks a webtoon.
 - `isAdult` was empty on almost every title, so the rating still comes from genres.
 - `pageInfo.total` is capped (2000 on broad searches), so paging uses a full page as its signal.
+- A manga id is 17 letters and digits, or 24 hexadecimal characters on newer titles. An id that does
+  not exist answers `{"data":{"manga":null}}`, not an error.
+- Empty `genres`, `excludeGenres`, `tags` and `excludeTags` lists return the same titles as `null`.

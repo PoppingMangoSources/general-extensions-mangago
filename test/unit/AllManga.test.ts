@@ -1,15 +1,21 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Copyright © 2026 Inkdex */
+// SPDX-FileCopyrightText: 2026 The Inkdex maintainers
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { CloudflareError, type Chapter, type Request } from "@paperback/types";
 
-import { AllMangaAdvancedSearchForm } from "../../src/AllManga/forms/search";
-import { AllMangaSettingsForm } from "../../src/AllManga/forms/settings";
-import type { MangaDetail } from "../../src/AllManga/models";
-import { dateFromParts, parseMangaDetails, parsePageUrls } from "../../src/AllManga/parsers";
+import { SearchForm } from "../../src/AllManga/forms/search";
+import { SettingsForm } from "../../src/AllManga/forms/settings";
+import {
+  parseChapters,
+  parseMangaDetails,
+  parseMangaList,
+  parsePages,
+  parsePopular,
+} from "../../src/AllManga/parsers";
 import { SAFE_ID, unsafeIds } from "./helpers/ids";
 
 // The site's dates are UTC, which only shows away from UTC.
@@ -29,14 +35,14 @@ interface WebView {
 }
 
 // Answers each request in turn, repeating the last answer, and records what the source did.
-const answerWith = (answers: unknown[], webViewResult = "") => {
+const answerWith = (answers: unknown[], webViewResult?: string, state: object = {}) => {
   const requests: Request[] = [];
   const sleeps: number[] = [];
   const webViews: WebView[] = [];
   Object.assign(globalThis, {
     Application: {
       Selector: () => "selector",
-      getState: () => undefined,
+      getState: (key: string) => state[key as keyof typeof state],
       getDefaultUserAgent: async () => "test",
       decodeHTMLEntities: (value: string) => value,
       arrayBufferToUTF8String: (body: string) => body,
@@ -92,7 +98,7 @@ void test("a human check is left to the site's own page, entered where Cloudflar
   </script></body></html>`;
   const { requests, sleeps, webViews } = answerWith(
     [failure("NEED_CAPTCHA"), html],
-    JSON.stringify({ data: { chapterPages: { edges: [own] } } }),
+    JSON.stringify({ data: { chaptersForRead: { edges: [own] } } }),
   );
   assert.deepEqual(await pagesOf(), [pageUrl]);
   assert.deepEqual(
@@ -102,7 +108,7 @@ void test("a human check is left to the site's own page, entered where Cloudflar
   assert.deepEqual(sleeps, []);
   assert.equal(webViews[0]?.source.baseUrl, "https://mkissa.to/manga");
   assert.match(webViews[0]?.source.html ?? "", /"\/manga\/gyybhSytWofr4wyGp\/chapter-353-sub"/);
-  assert.match(webViews[0]?.source.html ?? "", /defineProperty\(window, "__pin"/);
+  assert.match(webViews[0]?.source.html ?? "", /parserKey = "__pin"/);
   assert.doesNotMatch(webViews[0]?.source.html ?? "", /fetch\(location\.href\)/);
 });
 
@@ -110,7 +116,7 @@ void test("the web view loads the site's page itself when the request for it fai
   for (const failed of [522, new Error("The request timed out.")]) {
     const { webViews } = answerWith(
       [failure("NEED_CAPTCHA"), failed],
-      JSON.stringify({ chapterPages: { edges: [own] } }),
+      JSON.stringify({ data: { chaptersForRead: { edges: [own] } } }),
     );
     assert.deepEqual(await pagesOf(), [pageUrl]);
     assert.equal(webViews[0]?.source.baseUrl, "https://mkissa.to/manga");
@@ -150,6 +156,11 @@ void test("any other API error is reported at once", async () => {
   assert.equal(webViews.length, 0);
 });
 
+const readPages = (edges: unknown[], quality?: string) => {
+  answerWith([], undefined, { "allmanga-image-quality": quality });
+  return parsePages(JSON.stringify({ data: { chaptersForRead: { edges } } }));
+};
+
 void test("the site's own server is chosen over mirrors, which are often dead", () => {
   const dead = {
     streamerId: "mangalife",
@@ -157,19 +168,20 @@ void test("the site's own server is chosen over mirrors, which are often dead", 
     pictureUrls: ["1.png"],
   };
   const mirror = { streamerId: "weebcent", pictureUrls: [{ url: "https://hot.example/1.png" }] };
-  assert.deepEqual(parsePageUrls([dead, mirror, own], "original"), [pageUrl]);
-  assert.deepEqual(parsePageUrls([own], "800"), [
+  assert.deepEqual(readPages([dead, mirror, own]), [pageUrl]);
+  assert.deepEqual(readPages([own], "800"), [
     `https://wp.youtube-anime.com/ytimgf.youtube-anime.com/${page}?w=800`,
   ]);
-  assert.deepEqual(parsePageUrls([mirror], "original"), ["https://hot.example/1.png"]);
+  assert.deepEqual(readPages([{ ...own, pictureUrls: [] }, mirror]), ["https://hot.example/1.png"]);
+  assert.deepEqual(readPages([dead]), ["https://scans.example/1.png"]);
   const signed = { streamerId: "weebcent", pictureUrls: ["https://hot.example/1.png?key=a"] };
-  assert.deepEqual(parsePageUrls([signed], "480"), [
+  assert.deepEqual(readPages([signed], "480"), [
     "https://wp.youtube-anime.com/hot.example/1.png?key=a&w=480",
   ]);
-  assert.deepEqual(parsePageUrls([], "original"), []);
+  assert.throws(() => readPages([]), /No pages found/);
 });
 
-const detail: MangaDetail = {
+const detail = {
   _id: "a",
   name: "A",
   authors: ["Kobayashi Keyaki", "Hirukuma"],
@@ -177,8 +189,11 @@ const detail: MangaDetail = {
   tags: ["format:long_strip", "Boys Love", "theme:boys_love", "College life", "Girls' Work!"],
 };
 
+const details = (extra: object) =>
+  parseMangaDetails(JSON.stringify({ data: { manga: { ...detail, ...extra } } }));
+
 void test("a tag is shown by name and searches for exactly what the site calls it", async () => {
-  const tags = parseMangaDetails("a", detail).mangaInfo.tagGroups?.[0]?.tags ?? [];
+  const tags = details({}).tagGroups?.[0]?.tags ?? [];
   assert.deepEqual(
     tags.map((tag) => tag.title),
     ["Slice of Life", "Long Strip", "Boys Love", "College life", "Girls' Work!"],
@@ -194,24 +209,107 @@ void test("a tag is shown by name and searches for exactly what the site calls i
 });
 
 void test("details carry every author and open long strips as webtoons", () => {
-  const info = (extra: Partial<MangaDetail>) =>
-    parseMangaDetails("a", { ...detail, ...extra }).mangaInfo;
-  assert.equal(info({}).author, "Kobayashi Keyaki, Hirukuma");
-  assert.equal(info({ authors: [] }).author, undefined);
-  assert.equal(info({}).isWebtoon, true);
-  assert.equal(info({ tags: [], type: "Manhwa" }).isWebtoon, true);
-  assert.equal(info({ tags: [], type: "Manga" }).isWebtoon, false);
-  assert.equal(info({ tags: null, type: null }).isWebtoon, false);
+  assert.equal(details({}).author, "Kobayashi Keyaki, Hirukuma");
+  assert.equal(details({ authors: [] }).author, undefined);
+  assert.equal(details({}).isWebtoon, true);
+  assert.equal(details({ tags: [], type: "Manhwa" }).isWebtoon, true);
+  assert.equal(details({ tags: [], type: "Manga" }).isWebtoon, false);
+  assert.equal(details({ tags: null, type: null }).isWebtoon, false);
+  assert.throws(() => parseMangaDetails('{"data":{"manga":null}}'), /No title found/);
 });
 
-void test("update times are read as UTC, with months counted from zero", () => {
-  const parts = { year: 2026, month: 11, date: 22, hour: 21, minute: 5, second: 10 };
-  assert.equal(dateFromParts(parts)?.toISOString(), "2026-12-22T21:05:10.000Z");
-  assert.equal(dateFromParts(null), undefined);
+void test("details keep the English name first and rate by genre", () => {
+  const info = details({ englishName: "B", altNames: [" C ", "A", ""], status: "Releasing" });
+  assert.equal(info.primaryTitle, "B");
+  assert.deepEqual(info.secondaryTitles, ["A", "C"]);
+  assert.equal(info.status, "Ongoing");
+  assert.equal(details({ status: null }).status, "Unknown");
+  assert.equal(details({}).contentRating, "SAFE");
+  assert.equal(details({ genres: ["Ecchi"] }).contentRating, "MATURE");
+  assert.equal(details({ genres: ["Ecchi", "Smut"] }).contentRating, "ADULT");
+});
+
+void test("a list card carries its latest chapter and reads the update time as UTC", () => {
+  const sub = { year: 2026, month: 11, date: 22, hour: 21, minute: 5, second: 10 };
+  const card = {
+    _id: "a",
+    name: "A",
+    thumbnail: "mcovers/a.jpg",
+    availableChaptersDetail: { sub: ["12.5", "12"] },
+    lastChapterDate: { sub },
+  };
+  const read = (edge: object) =>
+    parseMangaList(JSON.stringify({ data: { mangas: { edges: [edge] } } }))[0];
+  assert.equal(read(card)?.latestChapter, "12.5");
+  assert.equal(read(card)?.publishDate?.toISOString(), "2026-12-22T21:05:10.000Z");
+  assert.equal(
+    read(card)?.imageUrl,
+    "https://wp.youtube-anime.com/aln.youtube-anime.com/mcovers/a.jpg?w=250",
+  );
+  assert.equal(read({ ...card, lastChapterDate: null })?.publishDate, undefined);
+  assert.throws(() => read({ name: "A" }), /without an ID/);
+});
+
+void test("a popular list counts entries the site has removed, so paging goes on", () => {
+  const recommendations = [
+    { anyCard: null },
+    { anyCard: { _id: "a", name: "A", score: 8.16 }, pageStatus: { views: "1234567" } },
+  ];
+  const { mangas, count } = parsePopular(
+    JSON.stringify({ data: { queryPopular: { recommendations } } }),
+  );
+  assert.equal(count, 2);
+  assert.deepEqual(
+    mangas.map((manga) => [manga.mangaId, manga.score, manga.views]),
+    [["a", "8.2", "1.2M"]],
+  );
+});
+
+void test("chapters are in order, with only real titles", () => {
+  const episodeInfos = [
+    {
+      episodeIdNum: 2,
+      notes: "[S2] ep. 2 - The Duel",
+      uploadDates: { sub: "2026-12-22T21:05:10Z" },
+    },
+    { episodeIdNum: 1, notes: "ep. 1" },
+  ];
+  const chapters = parseChapters(
+    JSON.stringify({
+      data: { manga: { availableChaptersDetail: { sub: ["2", "1.5", "1"] } }, episodeInfos },
+    }),
+  );
+  assert.deepEqual(
+    chapters.map((c) => [
+      c.chapterId,
+      c.chapNum,
+      c.title,
+      c.sortingIndex,
+      c.publishDate?.getUTCDate(),
+    ]),
+    [
+      ["1", 1, "", 0, undefined],
+      ["1.5", 1.5, "", 1, undefined],
+      ["2", 2, "The Duel", 2, 22],
+    ],
+  );
+});
+
+void test("a pasted link or id opens that manga, and a title that starts with ID is searched", async () => {
+  const found = async (title: string) => {
+    const { requests } = answerWith([{ data: { manga: detail, mangas: { edges: [] } } }]);
+    const { items } = await AllManga.getSearchResults({ title }, undefined);
+    return [sent(requests[0]).variables.id, items[0]?.mangaId];
+  };
+  const id = "ex9vXC6gWYY9bGkSo";
+  assert.deepEqual(await found(`https://mkissa.to/manga/${id}?x=1`), [id, id]);
+  assert.deepEqual(await found(`https://allmanga.to/manga/${id}/chapter-1-sub`), [id, id]);
+  assert.deepEqual(await found(`id: ${id}`), [id, id]);
+  assert.deepEqual(await found("ID: Invaded"), [undefined, undefined]);
 });
 
 void test("the forms use only ids the device accepts", () => {
   answerWith([]);
-  assert.deepEqual(unsafeIds(new AllMangaSettingsForm().getSections()), []);
-  assert.deepEqual(unsafeIds(new AllMangaAdvancedSearchForm({ title: "" }).getSections()), []);
+  assert.deepEqual(unsafeIds(new SettingsForm().getSections()), []);
+  assert.deepEqual(unsafeIds(new SearchForm(undefined).getSections()), []);
 });

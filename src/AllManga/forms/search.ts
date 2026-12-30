@@ -4,81 +4,56 @@
 
 import {
   AdvancedSearchForm,
+  closureSelector,
   Section,
   SelectRow,
   TriStateSelectRow,
-  type SearchQuery,
-  type Tag,
+  type FormSectionElement,
 } from "@paperback/types";
 
-import { COUNTRY_OPTIONS, genreId, GENRE_OPTIONS, type SearchMetadata } from "../models";
+import { COUNTRIES, GENRES, type SearchMetadata } from "../models";
+import { toGenreId } from "../parsers";
 
-const GENRE_TAGS: Tag[] = GENRE_OPTIONS.map((name) => ({
-  id: genreId(name),
-  title: name,
-}));
+export class SearchForm extends AdvancedSearchForm {
+  private readonly search: Required<SearchMetadata>;
 
-const COUNTRY_TAGS: Tag[] = COUNTRY_OPTIONS.map((option) => ({
-  id: option.id,
-  title: option.value,
-}));
-
-export class AllMangaAdvancedSearchForm extends AdvancedSearchForm {
-  private country: string[];
-  private genres: Record<string, "included" | "excluded">;
-
-  constructor(searchQuery: SearchQuery<SearchMetadata>) {
+  constructor(metadata: SearchMetadata | undefined) {
     super();
-    const meta = searchQuery.metadata ?? {};
-    this.country = meta.country ?? [];
-    this.genres = { ...meta.genres };
+    this.search = { country: [], genres: {}, ...metadata };
   }
 
-  override getSections() {
+  override getSections(): FormSectionElement<unknown>[] {
     return [
       Section("country", [
         SelectRow("country", {
           title: "Country",
           layout: "flow",
-          value: this.country,
-          items: COUNTRY_TAGS,
+          value: this.search.country,
+          items: COUNTRIES,
           minItemCount: 0,
           maxItemCount: 1,
-          onValueChange: Application.Selector(
-            this as AllMangaAdvancedSearchForm,
-            "handleCountryChange",
-          ),
+          onValueChange: closureSelector(this, "country", async (value) => {
+            this.search.country = value;
+          }),
         }),
       ]),
       Section("genres", [
         TriStateSelectRow("genres", {
           title: "Genres",
           layout: "flow",
-          value: this.genres,
-          items: GENRE_TAGS,
+          value: this.search.genres,
+          items: GENRES.map((genre) => ({ id: toGenreId(genre), title: genre })),
           allowExclusion: true,
           allowEmptySelection: true,
-          onValueChange: Application.Selector(
-            this as AllMangaAdvancedSearchForm,
-            "handleGenresChange",
-          ),
+          onValueChange: closureSelector(this, "genres", async (value) => {
+            this.search.genres = value;
+          }),
         }),
       ]),
     ];
   }
 
-  async handleCountryChange(value: string[]): Promise<void> {
-    this.country = value;
-  }
-
-  async handleGenresChange(value: Record<string, "included" | "excluded">): Promise<void> {
-    this.genres = value;
-  }
-
   override getSearchQueryMetadata(): SearchMetadata {
-    const result: SearchMetadata = {};
-    if (this.country.length > 0) result.country = this.country;
-    if (Object.keys(this.genres).length > 0) result.genres = this.genres;
-    return result;
+    return this.search;
   }
 }
