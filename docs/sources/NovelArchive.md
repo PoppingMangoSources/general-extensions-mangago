@@ -135,13 +135,13 @@ Left out on purpose: `latest_release` (often "2 months ago", which a saved title
 and `ai_generated`, a filter the server echoes but the site never sends, so its values are unknown.
 
 Alpha.68 adds inkdex's badges, all the owner's choice: Novel, Light Novel, Web Novel, Fast, Aggregator and Good
-translations. The description says that official and machine translations are mixed and names Hide MTL, because it
-is what a reader sees before installing. Hide MTL knows a novel only by MTL in its title.
+translations. The site mixes official and machine
+translations, which belongs in the PR description: the source's own is inkdex's one sentence again since alpha.70. Hide MTL knows a novel only by MTL in its title.
 Alpha.69 splits the forms into `forms/search.ts` and `forms/settings.ts`, with no change for readers.
 
 ## Verification
 
-Offline, alpha.69: types, lint, format, the source rules and 24 unit tests covering related novels, title page details, subtitles, status, home
+Offline, alpha.70: types, lint, format, the source rules and 24 unit tests covering related novels, title page details, subtitles, status, home
 cards, Hide MTL, ids, mirror order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
 and the security placeholder.
 

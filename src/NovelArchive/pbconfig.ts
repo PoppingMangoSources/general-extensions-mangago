@@ -12,9 +12,8 @@ import { ContentRating, SourceIntents, type ExtensionInfo } from "@paperback/typ
 
 export default {
   name: "NovelArchive",
-  description:
-    "Extension that pulls content from novelarchive.st. It archives novels from many translation sites, so it has both official and machine translations (MTL). Turn on Hide MTL in the settings to hide the MTL.",
-  version: "1.0.0-alpha.69",
+  description: "Extension that pulls content from novelarchive.st.",
+  version: "1.0.0-alpha.70",
   icon: "icon.png",
   language: "en",
   contentRating: ContentRating.EVERYONE,
