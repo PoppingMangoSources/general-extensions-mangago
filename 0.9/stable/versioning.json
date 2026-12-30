@@ -1,8 +1,8 @@
 {
-  "buildTime": "2026-12-30T19:44:16.622Z",
+  "buildTime": "2026-12-30T19:51:32.974Z",
   "builtWith": {
-    "toolchain": "1.0.0-alpha.92",
-    "types": "1.0.0-alpha.92"
+    "toolchain": "1.0.0-alpha.95",
+    "types": "1.0.0-alpha.95"
   },
   "repository": {
     "name": "General Extensions (0.9)",
@@ -35,7 +35,7 @@
     {
       "name": "Atsumaru",
       "description": "Extension that pulls content from atsu.moe.",
-      "version": "1.0.0-alpha.25",
+      "version": "1.0.0-alpha.26",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "SAFE",
@@ -102,7 +102,7 @@
     {
       "name": "LNori",
       "description": "Extension that pulls content from LNori.",
-      "version": "1.0.0-alpha.2",
+      "version": "1.0.0-alpha.3",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "SAFE",
@@ -129,7 +129,7 @@
     {
       "name": "MangaDemon",
       "description": "Extension that pulls content from demonicscans.org.",
-      "version": "1.0.0-alpha.15",
+      "version": "1.0.0-alpha.16",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "SAFE",
@@ -151,7 +151,7 @@
     {
       "name": "MangaDex",
       "description": "Extension that pulls content from mangadex.org.",
-      "version": "1.0.0-alpha.27",
+      "version": "1.0.0-alpha.28",
       "icon": "icon.png",
       "language": "multi",
       "contentRating": "SAFE",
@@ -198,7 +198,7 @@
     {
       "name": "MangaFire",
       "description": "Extension that pulls content from mangafire.to.",
-      "version": "1.0.0-alpha.24",
+      "version": "1.0.0-alpha.26",
       "icon": "icon.png",
       "language": "multi",
       "contentRating": "SAFE",
@@ -375,7 +375,7 @@
     {
       "name": "PunkRecords",
       "description": "Extension pour récupérer le contenu de punkrecordz.com.",
-      "version": "1.0.0-alpha.2",
+      "version": "1.0.0-alpha.3",
       "icon": "icon.png",
       "language": "fr",
       "contentRating": "SAFE",
