@@ -132,3 +132,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: Toonkotsu (alpha.42) draws tall pages inside a WebView, because alpha.41 still ran out of memory on pages 18 times taller than wide.
 - 2026-12-30: YaoiMe (alpha.12) reads chapters through the site's reader API, loads home in one request, stops covers and pages waiting in the request limit, and adds Title Language and Hidden Genres.
 - 2026-12-30: Toonkotsu (alpha.43) draws tall pages with the app's own `canvas_decodeImage` and `canvas_toDataURL`, after a test build read the app's canvas code and drew 374 pages on a phone.
+- 2026-12-31: The guides, source rules, scaffolder and self-review follow inkdex's guide of 2026-12-31: checks in the interceptor, an ID per interceptor, state functions, PascalCase names and tests without a hardcoded title.
+- 2026-12-31: NovelArchive (alpha.71) and AllManga (alpha.10) follow it too, and their rate limiters work for the first time: each had the same ID as the interceptor registered after it.

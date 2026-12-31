@@ -9,7 +9,9 @@ lead, **(Seyden)** the Mana developer, **[policy]** inkdex `CONTRIBUTING.md` or 
 
 **[guide]** is inkdex's
 [CONTRIBUTING.md](https://github.com/inkdex/extensions/blob/master/.github/CONTRIBUTING.md) as rewritten
-in December 2026. Read it in full before a submission: its own text says to follow it over existing
+in December 2026, with the revision of 2026-12-31 (`ef43871b`), which was on inkdex's
+`docs/gen-contrib-impr` branch and not merged when we adopted it: check what `master` says before a
+submission. Read it in full: its own text says to follow it over existing
 code. Most merged sources predate it, and so do most of ours, so its checks print as notes until
 `check-sources.mjs --submission` (which `pr-branch.sh` and the Inkdex Compliance workflow use) turns
 them into failures.
@@ -24,10 +26,12 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
 
 - A site on a generic theme (Madara, MangaStream/MangaReader, …) belongs in that theme's inkdex
   repository on its shared base. Only unique sites belong here. **[policy]**
-- `name` is exactly the name used on the website, spaces included (`Ext Website`), and the directory is
-  the same name in PascalCase, with the TLD when two websites share it (`ExtWebsiteCom`). **[guide]
-  [check, note]** This replaces celarye's `Punk Records` to `PunkRecords` (#186). All 22 merged names are
-  one word and so are ours, the owner's call until a reviewer asks; the checker accepts both.
+- `name`, the directory and the class are the website's name in PascalCase, without spaces or symbols
+  (`https://ext-website.com` is `ExtWebsite`); the directory adds the TLD when two websites share a name
+  (`ExtWebsiteCom`). **[guide] [check]** The guide asked for the website's own spacing for a few days in
+  December 2026 and went back to what celarye asked on #186 (`Punk Records` to `PunkRecords`).
+- The rest follows the website's branding as well, such as the titles of Discover sections and filters.
+  **[guide]** An order or title the owner chose stays.
 - The icon is the site's logo, a square PNG at `static/icon.png`, readable on light and dark, with no padding
   around it (celarye, #309). **[guide] [check]**
 - `description`: `Extension that pulls content from <domain>.`, in the site's language (#156
@@ -40,6 +44,7 @@ shows a patch was acceptable, not that every line around it is a standard; LNori
 - `contentRating` is the rating that fits the majority of the site's content. **[guide]** MangaDex is
   `EVERYONE`; each title still carries its own rating.
 - `developers` lists the active maintainers (celarye, #309): `[{ name: "Popmango", github: "https://github.com/PoppingMangoSources" }]`.
+  A source nobody maintains names Inkdex, with its website and GitHub. **[guide] [check]**
 - `badges` come from `@inkdex/extension-badges`, in the template's order (format, image quality, release
   speed, source, translation), or are `[]`. inkdex's `package.json` lacks the package until #309 merges, so
   `scripts/pr-branch.sh` adds it; the guide says to ask before adding a dependency **[guide]**. celarye asked
@@ -55,6 +60,7 @@ src/<Name>/
   network.ts    the exported rate limiter and interceptors, and `makeRequest`
   parsers.ts    one function per response body
   forms.ts      forms, and a get and set function per setting
+                (other saved values: next to the code that loads them)
   utils.ts      almost never: decryption, descrambling, a WebView script
   static/icon.png
 src/tests/<Name>.ts   the generated baseline [check]
@@ -67,10 +73,15 @@ src/tests/<Name>.ts   the generated baseline [check]
 - A file other than `pbconfig.ts` and `main.ts` may become a directory of the same name, only when
   it is too large to navigate. No other top-level names: `implementations/`, `services/` and
   `utils/` in merged sources are older. **[guide] [check]**
+- The class `implements ExtensionImpl<typeof pbconfig>`, so TypeScript checks that every capability has its
+  methods. **[guide] [check]**
 - inkdex has no shared `src/utils/` (removed in #307), so a source that imports ours cannot be
   submitted as it is. **[check]**
 - Every `.ts` file, the test included, starts with the REUSE header. Sources of ours that still
-  have the GPL one are noted until they are next changed. **[guide] [check]**
+  have the GPL one are noted until they are next changed. **[guide] [check]** On an inkdex branch
+  `reuse annotate --copyright "The Inkdex maintainers" --license AGPL-3.0-or-later FILE` adds it, JSON, images
+  and generated files are listed in `REUSE.toml`, and `reuse lint` finds what is missing. External code keeps its own
+  copyright and licence, which has to be compatible.
 
   ```ts
   // SPDX-FileCopyrightText: 2026 The Inkdex maintainers
@@ -125,9 +136,20 @@ src/tests/<Name>.ts   the generated baseline [check]
 ## 4. Requests and Cloudflare
 
 - `makeRequest(request): Promise<string>` in `network.ts` is the only function that sends requests,
-  with no variants for HTML, JSON or an endpoint. It throws `CloudflareError` when the `cf-mitigated`
-  header is `challenge`, then an error with the status outside 200 to 299, and returns the decoded
-  body. **[guide] [check]** (We used to write one helper per payload kind and compare with 200.)
+  with no variants for HTML, JSON or an endpoint. It sends and decodes, nothing else, except that an API
+  with the same steps for every call, such as GraphQL, may have it build the request and unwrap the data.
+  **[guide] [check]** (We used to write one helper per payload kind and compare with 200.)
+- The interceptor's `interceptResponse` throws `CloudflareError` when the `cf-mitigated` header is `challenge`,
+  then an error with the status outside 200 to 299, with the API's own explanation when it sends one.
+  There it covers the images the app loads itself. What a successful response contains is the parser's
+  concern. **[guide] [check]** From 2026-12-25 to 12-31 the guide had both checks in `makeRequest`.
+- The rate limiter and each interceptor have different IDs, such as `"rateLimiter"` and `"interceptor"`:
+  registering one removes the other. **[guide] [platform] [check]** NovelArchive, AllManga, MyReadingManga,
+  TempleScan and ValirScans here, and MangaFox, MangaKatana and PunkRecords upstream, had `"main"` twice and so
+  no rate limiter. A limiter that starts working needs its number checked, and covers without a file
+  extension let through (NovelArchive).
+- `initialise` registers the rate limiter, then the cookie storage, then the main interceptor. One
+  `CookieStorageInterceptor` per source: they share an ID and their storage. **[guide] [check]**
 - Send object bodies as `JSON.stringify(body)`: the bridge turns `0` into `false`. **[platform]
   [check, note]**
 - Rate limit every source **[check]**. Use the site's published limit; without one start at strict 1/s, balanced
@@ -136,13 +158,15 @@ src/tests/<Name>.ts   the generated baseline [check]
   hand-rolled pacing (`173bccd`); `setTimeout` does not exist on the device **[check]**.
 - `interceptRequest` sets `referer` and `user-agent`; it runs on the first request only, so
   re-apply headers in `setRedirectHandler` when redirects need them (Mangago). **[platform]**
-- Detect Cloudflare once, in `makeRequest`, from the `cf-mitigated` header alone: celarye on #309
-  called the 403 and 503 statuses "not reliable". **[guide] [check]** We had it in
-  `interceptResponse`, and celarye said on #309 that this check may move back into an interceptor
-  so that image requests get it too: reread the guide before the next submission.
-- `cloudflareBypassCompleted(request, cookies, localStorage)` stores the cookies the site needs in
-  a `CookieStorageInterceptor({ storage: "stateManager" })` exported from `network.ts`; storing only
-  the `cf` ones was suggested on #309. Cookies without `expires` do not survive a restart.
+- Detect Cloudflare once, in the interceptor, from the `cf-mitigated` header alone: celarye on #309
+  called the 403 and 503 statuses "not reliable". **[guide] [check]**
+- A `CloudflareError` asks for a `GET` of the failed request's own URL, since another page may show no
+  challenge, with the user agent every request uses. Another page only when that URL can't show it, such as
+  some API URLs, with a comment saying so. **[guide] [check]**
+- `cloudflareBypassCompleted(request, cookies, localStorage)` stores the cookies in
+  a `CookieStorageInterceptor({ storage: "stateManager" })` exported from `network.ts`: only the Cloudflare
+  ones (`/^_{0,2}cf/`), unless the website needs others, which a comment names. **[guide] [check]** Cookies
+  without `expires` do not survive a restart.
   **[platform]**
 - `processTitlesForUpdates` only when the site can tell which titles were updated without a request
   for each one. **[guide]** Our Cloudflare probe in it goes when a source is submitted.
@@ -215,7 +239,10 @@ src/tests/<Name>.ts   the generated baseline [check]
   toolchain. Request a changing taxonomy each time; one that never changes is a constant
   (`173bccd`). This replaces the `genresPromise ??= fetchGenres()` memo niclim's guide used.
   **[check]**
-- Tokens go in `getSecureState`/`setSecureState` (MangaDex).
+- Every saved value has its own get and set function, which hold its key, type and default: settings in
+  `forms.ts`, others beside the code that loads them, such as `network.ts` for a login token. No generic
+  `getSetting(key)` around the state. **[guide] [check]**
+- Login tokens and passwords go in `getSecureState`/`setSecureState` (MangaDex). **[guide] [check]**
 - `Application.invalidateDiscoverSections()` after settings that change Discover.
 - `forms.ts` has a get and a set function per setting, and nothing else reads or writes its key.
   A source with both a search and a settings form splits it into `forms/search.ts` and `forms/settings.ts`,
@@ -239,8 +266,10 @@ src/tests/<Name>.ts   the generated baseline [check]
 ## 10. Tests, versions and commits
 
 - `src/tests/<Name>.ts` is the generated baseline (#238 "no need to define custom manga
-  for test suite"). The one option allowed sets a method that needs a WebView to `false`:
-  `chapterProviding: { getChapters: [sourceManga], getChapterDetails: false }`. **[guide] [check]** Our deeper tests live in `test/unit/`, which never ships.
+  for test suite"). Two options are allowed: skipping the group of a method that needs a WebView
+  (`chapterProviding: false`), and a search string when an empty search gives nothing usable
+  (`searchResultsProviding: { getSearchResults: [{ title: "one" }, undefined, undefined] }`). Never a
+  hardcoded title or chapter, which can disappear. **[guide] [check]** Our deeper tests live in `test/unit/`, which never ships.
 - Bump `version` once per pull request, not per commit. **[guide]** A new source starts at `1.0.0`,
   as celarye asked on #309, though the guide's example and every merged source are
   `1.0.0-alpha.N`. Here every push bumps it. **[check]**

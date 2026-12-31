@@ -64,10 +64,12 @@ export const RULES = {
   icon: "F",
   "icon-name": "N",
   "main-export": "F",
+  "main-implements": "N",
   "pbconfig-version": "F",
   "pbconfig-language": "F",
   "version-bump": "F",
   "test-file": "F",
+  "test-hardcoded": "N",
   readme: "F",
   spdx: "F",
   console: "F",
@@ -82,6 +84,7 @@ export const RULES = {
   "static-class": "F",
   "pbconfig-name": "N",
   "pbconfig-description": "N",
+  "pbconfig-developers": "N",
   "pbconfig-capabilities": "F",
   "undeclared-intent": "F",
   "raw-fetch": "F",
@@ -124,7 +127,17 @@ export const RULES = {
   "form-name": "N",
   "shared-utils": "N",
   "rate-limiter": "N",
+  // MangaFox, MangaKatana and PunkRecords merged with it, but the runtime's registerInterceptor drops
+  // the first of the two, so their rate limiter does nothing.
+  "interceptor-id": "F",
+  "interceptor-registered": "N",
+  "cookie-order": "N",
+  "request-checks": "N",
   "cloudflare-check": "N",
+  "cloudflare-url": "N",
+  "cloudflare-cookies": "N",
+  "generic-state": "N",
+  "secure-state": "N",
   "main-only-class": "N",
   "models-logic": "N",
   "models-only": "N",
@@ -137,7 +150,7 @@ export const RULES = {
   "single-use-function": "N",
 };
 
-// inkdex's CONTRIBUTING.md (2026-12) and the reviews since. Older sources break most of them, so
+// inkdex's CONTRIBUTING.md (2026-12-31) and the reviews since. Older sources break most of them, so
 // they are notes until the source goes upstream.
 const SUBMISSION = new Set([
   "layout",
@@ -154,8 +167,19 @@ const SUBMISSION = new Set([
   "form-name",
   "shared-utils",
   "pbconfig-description",
+  "pbconfig-name",
+  "pbconfig-developers",
+  "main-implements",
+  "test-hardcoded",
   "rate-limiter",
+  "interceptor-registered",
+  "cookie-order",
+  "request-checks",
   "cloudflare-check",
+  "cloudflare-url",
+  "cloudflare-cookies",
+  "generic-state",
+  "secure-state",
   "main-only-class",
   "models-logic",
   "models-only",
@@ -281,6 +305,16 @@ function* matches(text, regex) {
   }
 }
 
+// The index of the brace that closes the first one at or after `from`.
+function blockEnd(code, from) {
+  let depth = 0;
+  for (let i = code.indexOf("{", from); i !== -1 && i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) return i;
+  }
+  return code.length;
+}
+
 const walk = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
@@ -368,6 +402,17 @@ export function checkSource(root, name, { base, submission } = {}) {
     );
   }
 
+  const extension = fs.existsSync(mainFile)
+    ? /^export class \w+Extension\b[^{]*/m.exec(splitSource(fs.readFileSync(mainFile, "utf8")).code)
+    : undefined;
+  if (extension && !/\bExtensionImpl<\s*typeof\s+\w+\s*>/.test(extension[0]))
+    add(
+      "main-implements",
+      mainFile,
+      undefined,
+      "the class implements ExtensionImpl<typeof pbconfig>, so TypeScript checks it has every capability's methods",
+    );
+
   if (config) {
     const version = readVersion(config);
     if (!version || !/^\d+\.\d+\.\d+(-alpha\.\d+)?$/.test(version)) {
@@ -388,14 +433,24 @@ export function checkSource(root, name, { base, submission } = {}) {
       );
     }
     const displayName = config.match(/\bname:\s*["'`]([^"'`]*)["'`]/)?.[1];
-    const letters = (text) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
     // A directory may add the TLD when two websites share a name (ExtWebsiteCom).
-    if (displayName !== undefined && !letters(name).startsWith(letters(displayName))) {
+    if (
+      displayName !== undefined &&
+      !(/^[A-Z0-9][A-Za-z0-9]*$/.test(displayName) && name.startsWith(displayName))
+    ) {
       add(
         "pbconfig-name",
         configFile,
         undefined,
-        `name "${displayName}" is not the directory "${name}": use the website's name for both`,
+        `name "${displayName}": use the directory's "${name}", the website's name in PascalCase without spaces or symbols`,
+      );
+    }
+    if (!/\bdevelopers:\s*\[\s*[^\s\]]/.test(config)) {
+      add(
+        "pbconfig-developers",
+        configFile,
+        undefined,
+        "developers lists the active maintainers, or Inkdex when nobody maintains the source",
       );
     }
     const description = config.match(/\bdescription:\s*["'`]([^"'`]*)["'`]/)?.[1];
@@ -462,21 +517,29 @@ export function checkSource(root, name, { base, submission } = {}) {
       `missing; generate it with \`npx paperback-cli test --generate ${name}\` (paperback-cli skips a source with no test file and still reports success)`,
     );
   } else {
-    const { code } = splitSource(fs.readFileSync(testFile, "utf8"));
+    const text = fs.readFileSync(testFile, "utf8");
+    // A note, since paperback-cli generates the file without one.
+    if (!REUSE_HEADER.test(text))
+      add("reuse-header", testFile, 1, "the test file needs the REUSE header as well");
+    const { code } = splitSource(text);
+    for (const m of matches(code, /\b(?:mangaId|chapterId)\s*:/))
+      add(
+        "test-hardcoded",
+        testFile,
+        lineOf(text, m.index),
+        "a hardcoded title or chapter can disappear: pass a search string, or set the group that needs a WebView to false",
+      );
     const calls = [...matches(code, /registerDefaultTests\s*\(([^)]*)\)/)];
     const args = calls[0]?.[1].split(/,(?![^{]*\})/).filter((arg) => arg.trim()) ?? [];
-    // Methods that need a WebView are switched off by name, which is the only option allowed.
-    const switchedOff = args.length === 4 && /:\s*false\b/.test(args[3]);
-    if (
-      /\bsuite\.test\s*\(/.test(code) ||
-      calls.length !== 1 ||
-      (args.length !== 3 && !switchedOff)
-    ) {
+    // The options may switch off a group that needs a WebView or give the search a title.
+    const allowed =
+      args.length === 4 && /:\s*false\b|\bgetSearchResults:\s*\[\s*\{\s*title:/.test(args[3]);
+    if (/\bsuite\.test\s*\(/.test(code) || calls.length !== 1 || (args.length !== 3 && !allowed)) {
       add(
         "test-file",
         testFile,
         undefined,
-        "test file must be the generated baseline: one registerDefaultTests(suite, Source, sourceInfo) call, no custom cases, and options only to set a method that needs a WebView to false",
+        "test file must be the generated baseline: one registerDefaultTests(suite, Source, sourceInfo) call, no custom cases, and options only to skip a group that needs a WebView or to search for a string",
         inherited(`src/tests/${name}.ts`, (prev) => prev === fs.readFileSync(testFile, "utf8"))
           ? "N"
           : "F",
@@ -515,7 +578,13 @@ export function checkSource(root, name, { base, submission } = {}) {
 
   const urlConstants = new Map();
   const files = walk(dir).filter((file) => file.endsWith(".ts"));
-  checkWholeSource({ add, dir, files, config });
+  checkWholeSource({
+    add,
+    dir,
+    files,
+    config,
+    atBase: (file) => atBase(path.relative(root, file)),
+  });
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
     const { code, strings, comments } = splitSource(text);
@@ -763,9 +832,9 @@ export function checkSource(root, name, { base, submission } = {}) {
         "status-range",
         file,
         at(m.index),
-        "makeRequest accepts the whole 2xx range: `status < 200 || status >= 300`",
+        "the interceptor accepts the whole 2xx range: `status < 200 || status >= 300`",
       );
-    checkGuidelines({ add, file, relative, text, code, at });
+    checkGuidelines({ add, file, relative, text, code, comments, at });
     if (roleOf(relative) === "parsers") {
       for (const m of matches(code, /\bDate\.now\s*\(|\bnew\s+Date\s*\(\s*\)/))
         add(
@@ -819,14 +888,14 @@ export function checkSource(root, name, { base, submission } = {}) {
 const roleOf = (relative) => relative.split(path.sep)[0].replace(/\.ts$/, "");
 
 // The parts of inkdex's CONTRIBUTING.md that need every file of the source.
-function checkWholeSource({ add, dir, files, config }) {
+function checkWholeSource({ add, dir, files, config, atBase }) {
   const parts = files.map((file) => {
-    const { code, strings } = splitSource(fs.readFileSync(file, "utf8"));
-    return { file, role: roleOf(path.relative(dir, file)), code, strings };
+    const text = fs.readFileSync(file, "utf8");
+    return { file, role: roleOf(path.relative(dir, file)), text, ...splitSource(text) };
   });
   const network = parts.filter(({ role }) => role === "network");
   if (network.length) {
-    if (!network.some(({ code }) => /\bnew\s+BasicRateLimiter\s*\(/.test(code)))
+    if (!network.some(({ code }) => /\bnew\s+\w*RateLimiter\s*\(/.test(code)))
       add(
         "rate-limiter",
         network[0].file,
@@ -841,11 +910,13 @@ function checkWholeSource({ add, dir, files, config }) {
         "cloudflare-check",
         network[0].file,
         undefined,
-        'the source offers a Cloudflare bypass, but makeRequest never checks the "cf-mitigated" header',
+        'the source offers a Cloudflare bypass, but the interceptor never checks the "cf-mitigated" header',
       );
+    checkInterceptors({ add, network });
   }
 
   const all = parts.map(({ code }) => code).join("\n");
+  checkRegistrations({ add, parts, all, atBase });
   for (const { file, code } of parts) {
     for (const m of matches(code, /^(export\s+)?(?:async\s+)?function\s+(\w+)/m)) {
       const [, exported, name] = m;
@@ -863,8 +934,91 @@ function checkWholeSource({ add, dir, files, config }) {
   }
 }
 
+// Requests are checked in interceptResponse, which also sees the images the app loads itself.
+function checkInterceptors({ add, network }) {
+  let checksStatus = false;
+  for (const { file, text, code } of network) {
+    const spans = [...matches(code, /\binterceptResponse\s*\(/)].map((m) => [
+      m.index,
+      blockEnd(code, m.index),
+    ]);
+    const inside = (index) => spans.some(([start, end]) => index > start && index < end);
+    const status = [...matches(code, /\b\w*[rR]esponse\w*\.status\b|\bstatus\s*(?:[<>]|[!=]==?)/)];
+    checksStatus ||= status.some((m) => inside(m.index));
+    const outside = [...status, ...matches(text, /["'`]cf-mitigated["'`]/)].find(
+      (m) => !inside(m.index),
+    );
+    if (outside)
+      add(
+        "request-checks",
+        file,
+        lineOf(text, outside.index),
+        "the interceptor's interceptResponse checks the status and the Cloudflare challenge, which covers images too; makeRequest only sends and decodes",
+      );
+  }
+  if (!checksStatus)
+    add(
+      "request-checks",
+      network[0].file,
+      undefined,
+      "no interceptResponse throws for a status outside 200 to 299, so failed images and requests go unnoticed",
+    );
+}
+
+function checkRegistrations({ add, parts, all, atBase }) {
+  const ids = new Map();
+  const names = { cookies: [], interceptors: [] };
+  for (const { file, text, code } of parts) {
+    for (const m of matches(
+      code,
+      /(?:\b(\w+)\s*=\s*)?\bnew\s+(\w*(?:RateLimiter|Interceptor))\s*\(/,
+    )) {
+      const [, variable, className] = m;
+      const isCookies = className === "CookieStorageInterceptor";
+      const id = isCookies
+        ? "cookie_store"
+        : /^\s*["'`]([^"'`]+)["'`]/.exec(text.slice(m.index + m[0].length))?.[1];
+      if (id && ids.has(id)) {
+        add(
+          "interceptor-id",
+          file,
+          lineOf(text, m.index),
+          `${className} has the ID "${id}" of ${String(ids.get(id))}: registering one removes the other, so only the last works`,
+          atBase(file)?.includes(text.slice(m.index, text.indexOf("\n", m.index))) ? "N" : "F",
+        );
+      }
+      ids.set(id, className);
+      if (!variable) continue;
+      // Another interceptor may pass requests to a limiter itself, as MangaHere does.
+      if (!new RegExp(`\\b${variable}\\.(?:registerInterceptor|interceptRequest)\\(`).test(all))
+        add(
+          "interceptor-registered",
+          file,
+          lineOf(text, m.index),
+          `initialise never registers ${variable}, so it does nothing`,
+        );
+      if (isCookies) names.cookies.push(variable);
+      else if (!className.endsWith("RateLimiter")) names.interceptors.push(variable);
+    }
+  }
+  for (const { file, code } of parts.filter(({ role }) => role === "main")) {
+    const position = (variable) =>
+      code.search(new RegExp(`\\b${variable}\\.registerInterceptor\\(`));
+    const first = Math.min(...names.interceptors.map(position).filter((index) => index !== -1));
+    for (const variable of names.cookies) {
+      if (position(variable) > first)
+        add(
+          "cookie-order",
+          file,
+          lineOf(code, position(variable)),
+          `register ${String(variable)} before the main interceptor`,
+        );
+    }
+  }
+}
+
 // The parts of inkdex's CONTRIBUTING.md that can be read off one file.
-function checkGuidelines({ add, file, relative, text, code, at }) {
+function checkGuidelines({ add, file, relative, text, code, comments, at }) {
   const note = (rule, regex, message, from = code) => {
     for (const m of matches(from, regex)) add(rule, file, at(m.index), message);
   };
@@ -927,6 +1081,41 @@ function checkGuidelines({ add, file, relative, text, code, at }) {
       "main.ts holds the extension class and its instance, nothing else",
     );
   }
+  for (const m of matches(code, /\bnew\s+CloudflareError\s*\(\s*\{/)) {
+    const end = blockEnd(code, m.index);
+    if (comments.slice(m.index, end).trim()) continue;
+    const url = /\burl:\s*([^\s,}]+)/.exec(code.slice(m.index, end))?.[1];
+    const method = /\bmethod:\s*([^\s,}]+)/.exec(text.slice(m.index, end))?.[1];
+    if ((url && !/^\w*[rR]eq\w*\.url$/.test(url)) || (method && !/^["'`]GET["'`]$/.test(method)))
+      add(
+        "cloudflare-url",
+        file,
+        at(m.index),
+        "a CloudflareError asks for a GET of the failed request's own url, since another page may show no challenge; a comment says why when that url can't show it",
+      );
+  }
+  for (const m of matches(code, /\bcloudflareBypassCompleted\s*\([^)]*\)[^{;]*\{/)) {
+    const start = m.index + m[0].length - 1;
+    const body = text.slice(start, blockEnd(code, start));
+    if (/\bsetCookie\s*\(/.test(body) && !/cf/.test(body) && !/\/\//.test(body))
+      add(
+        "cloudflare-cookies",
+        file,
+        at(m.index),
+        "save only the Cloudflare cookies (/^_{0,2}cf/), or say in a comment which others the website needs",
+      );
+  }
+  note(
+    "generic-state",
+    /\bApplication\.(?:get(?:Secure)?State\s*\(\s*[a-z]\w*\s*\)|set(?:Secure)?State\s*\((?:[^;()]|\([^()]*\))*,\s*[a-z]\w*\s*\))/,
+    "no generic helper around the state: write a get and a set function for each value",
+  );
+  note(
+    "secure-state",
+    /\bsetState\s*\([^;]*?["'`][^"'`;]*(?:token|password|secret|credential)[^"'`;]*["'`]\s*,?\s*\)/i,
+    "save login tokens and passwords with setSecureState",
+    text,
+  );
   if (role !== "forms" && role !== "network") {
     note(
       "settings-access",

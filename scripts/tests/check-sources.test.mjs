@@ -16,6 +16,7 @@ const PNG = Buffer.concat([
   Buffer.from([0, 0, 0, 64, 0, 0, 0, 64]),
   Buffer.alloc(8),
 ]);
+const DEVELOPERS = 'developers: [{ name: "Demo" }]';
 const TEST_FILE = `${HEADER}
 import { type TestLogger } from "@paperback/types";
 
@@ -36,7 +37,7 @@ function makeRepo(files = {}) {
   const defaults = {
     "README.md": "- [Demo](https://demo.example)\n",
     "src/Demo/main.ts": `${HEADER}export const Demo = new DemoExtension();\n`,
-    "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0-alpha.1", language: "en", icon: "icon.png" };\n`,
+    "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0-alpha.1", language: "en", icon: "icon.png", ${DEVELOPERS} };\n`,
     "src/tests/Demo.ts": TEST_FILE,
   };
   for (const [name, content] of Object.entries({ ...defaults, ...files })) {
@@ -211,16 +212,6 @@ void test("a missing or customised test file fails", () => {
     rules(
       makeRepo({
         "src/tests/Demo.ts": TEST_FILE.replace(
-          "sourceInfo);",
-          'sourceInfo, { searchResultsProviding: { getSearchResults: [{ title: "x" }] } });',
-        ),
-      }),
-    ).includes("test-file"),
-  );
-  assert.ok(
-    rules(
-      makeRepo({
-        "src/tests/Demo.ts": TEST_FILE.replace(
           "await suite.run",
           'suite.test("x", async () => {});\n  await suite.run',
         ),
@@ -240,7 +231,7 @@ void test("pbconfig version, language and main export are checked", () => {
   assert.deepEqual(
     rules(
       makeRepo({
-        "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0", language: "en" };\n`,
+        "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0", language: "en", ${DEVELOPERS} };\n`,
       }),
     ),
     [],
@@ -261,7 +252,7 @@ void test("pbconfig version, language and main export are checked", () => {
 
 void test("a missing file, a renamed icon and an icon that is not a PNG are found", () => {
   const config = (icon) =>
-    `${HEADER}export default { version: "1.0.0-alpha.1", language: "en", icon: "${icon}" };\n`;
+    `${HEADER}export default { version: "1.0.0-alpha.1", language: "en", icon: "${icon}", ${DEVELOPERS} };\n`;
   assert.ok(rules(makeRepo({ "src/Demo/pbconfig.ts": config("logo.png") })).includes("structure"));
   const renamed = makeRepo({
     "src/Demo/pbconfig.ts": config("logo.png"),
@@ -420,7 +411,7 @@ void test("a name that differs from the directory is noted, non-array capabiliti
       "src/Demo/pbconfig.ts": `${HEADER}export default { version: "1.0.0-alpha.1", ${body} };\n`,
     });
   assert.ok(rules(config('name: "Demos",')).includes("pbconfig-name"));
-  assert.ok(!rules(config('name: "De.mo",')).includes("pbconfig-name"));
+  assert.ok(!rules(config('name: "Demo",')).includes("pbconfig-name"));
   assert.ok(
     rules(
       config(
@@ -465,15 +456,183 @@ void test("empty cover literals fail, while real URLs, computed fallbacks and sc
     assert.ok(!rules(withFile(code)).includes("empty-image-url"));
 });
 
-void test("a WebView method switched off in the test file passes", () => {
-  const file = TEST_FILE.replace(
-    "sourceInfo);",
-    "sourceInfo, {\n    chapterProviding: { getChapters: [], getChapterDetails: false },\n  });",
+void test("a test file may skip a group or search for a string, but not name a title", () => {
+  const withOptions = (options, before = "") =>
+    rules(
+      makeRepo({
+        "src/tests/Demo.ts": TEST_FILE.replace(
+          "sourceInfo);",
+          `sourceInfo, { ${options} });`,
+        ).replace("export async", `${before}export async`),
+      }),
+    );
+  assert.deepEqual(withOptions("chapterProviding: false"), []);
+  assert.deepEqual(
+    withOptions(
+      'searchResultsProviding: { getSearchResults: [{ title: "one" }, undefined, undefined] }',
+    ),
+    [],
   );
-  assert.ok(!rules(makeRepo({ "src/tests/Demo.ts": file })).includes("test-file"));
+  assert.ok(withOptions("chapterProviding: { getChapters: [manga] }").includes("test-file"));
+  assert.deepEqual(
+    withOptions(
+      "chapterProviding: { getChapters: [manga], getChapterDetails: false }",
+      'const manga = { mangaId: "a" };\n',
+    ),
+    ["test-hardcoded"],
+  );
 });
 
+void test("the test file without a header is a note", () => {
+  const files = { "src/tests/Demo.ts": TEST_FILE.slice(HEADER.length) };
+  assert.deepEqual(rules(makeRepo(files)), ["reuse-header"]);
+});
+
+const registering = (network, main = "") =>
+  makeRepo({
+    "src/Demo/network.ts": `${HEADER}${network}`,
+    "src/Demo/main.ts": `${HEADER}export class DemoExtension implements ExtensionImpl<typeof pbconfig> {\n  async initialise() {\n    ${main}\n  }\n}\nexport const Demo = new DemoExtension();\n`,
+  });
+
+void test("two interceptors with one ID fail, unless the base already had them", () => {
+  const pair = (id) =>
+    `class A extends PaperbackInterceptor {}\nexport const limiter = new BasicRateLimiter("main", {});\nexport const a = new AInterceptor("${id}");\n`;
+  assert.ok(rules(registering(pair("main"))).includes("interceptor-id"));
+  assert.ok(!rules(registering(pair("interceptor"))).includes("interceptor-id"));
+  const cookies = "new CookieStorageInterceptor({});\n";
+  assert.ok(
+    rules(registering(`export const a = ${cookies}export const b = ${cookies}`)).includes(
+      "interceptor-id",
+    ),
+  );
+
+  const root = registering(pair("main"));
+  const run = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  run("init", "-q");
+  run("add", ".");
+  run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
+  const level = (options) =>
+    checkSource(root, "Demo", options).find((f) => f.rule === "interceptor-id")?.level;
+  assert.equal(level({}), "F");
+  assert.equal(level({ base: "HEAD" }), "N");
+});
+
+void test("every interceptor is registered or called, the cookies before the main one", () => {
+  const network =
+    'export const limiter = new BasicRateLimiter("rateLimiter", {});\nexport const cookies = new CookieStorageInterceptor({});\nexport const main = new MainInterceptor("interceptor");\n';
+  const found = (main, extra = "") => rules(registering(network + extra, main));
+  const all =
+    "limiter.registerInterceptor(); cookies.registerInterceptor(); main.registerInterceptor();";
+  assert.ok(!found(all).includes("interceptor-registered"));
+  assert.ok(!found(all).includes("cookie-order"));
+  assert.ok(
+    found("cookies.registerInterceptor(); main.registerInterceptor();").includes(
+      "interceptor-registered",
+    ),
+  );
+  assert.ok(
+    !found(
+      "cookies.registerInterceptor(); main.registerInterceptor();",
+      "limiter.interceptRequest(request);\n",
+    ).includes("interceptor-registered"),
+  );
+  assert.ok(
+    found(
+      "limiter.registerInterceptor(); main.registerInterceptor(); cookies.registerInterceptor();",
+    ).includes("cookie-order"),
+  );
+});
+
+void test("the interceptor checks a response, not makeRequest", () => {
+  const checks = `if (response.headers["cf-mitigated"] === "challenge") throw new CloudflareError({ url: request.url });
+    if (response.status < 200 || response.status >= 300) throw new Error("failed");`;
+  const network = (
+    inInterceptor,
+    inRequest,
+  ) => `class MainInterceptor extends PaperbackInterceptor {
+  override async interceptResponse(request: Request, response: Response, data: ArrayBuffer) {
+    ${inInterceptor}
+    return data;
+  }
+}
+export async function makeRequest(request: Request): Promise<string> {
+  const [response, buffer] = await Application.scheduleRequest(request);
+  ${inRequest}
+  return Application.arrayBufferToUTF8String(buffer);
+}
+`;
+  const count = (...parts) =>
+    rules(registering(network(...parts))).filter((rule) => rule === "request-checks").length;
+  assert.equal(count(checks, ""), 0);
+  assert.equal(count("", checks), 2, "checked in the wrong place, and not in the right one");
+  assert.equal(count(checks, checks), 1);
+  assert.equal(count("", ""), 1);
+});
+
+const BYPASS = (body) =>
+  `class DemoExtension {\n  async cloudflareBypassCompleted(_request: Request, cookies: Cookie[]): Promise<void> {\n    ${body}\n  }\n}`;
+
 const GUIDELINES = [
+  [
+    "main-implements",
+    "main.ts",
+    "export class DemoExtension implements Extension {}",
+    "main.ts",
+    "export class DemoExtension implements ExtensionImpl<typeof pbconfig> {}",
+  ],
+  [
+    "cloudflare-url",
+    "network.ts",
+    'throw new CloudflareError({ url: DOMAIN, method: "GET" });',
+    "network.ts",
+    'throw new CloudflareError({ url: request.url, method: "GET" });',
+  ],
+  [
+    "cloudflare-url",
+    "network.ts",
+    "throw new CloudflareError({ url: request.url, method: request.method });",
+    "network.ts",
+    'throw new CloudflareError({\n  // The API answers a GET with JSON\n  url: DOMAIN,\n  method: "GET",\n});',
+  ],
+  [
+    "cloudflare-cookies",
+    "main.ts",
+    BYPASS("for (const cookie of cookies) store.setCookie(cookie);"),
+    "main.ts",
+    BYPASS(
+      "for (const cookie of cookies) if (/^_{0,2}cf/.test(cookie.name)) store.setCookie(cookie);",
+    ),
+  ],
+  [
+    "cloudflare-cookies",
+    "main.ts",
+    BYPASS("cookies.forEach((cookie) => store.setCookie(cookie));"),
+    "main.ts",
+    BYPASS(
+      "// The website ties the check to its session\n    cookies.forEach((cookie) => store.setCookie(cookie));",
+    ),
+  ],
+  [
+    "generic-state",
+    "forms.ts",
+    "export function getSetting<T>(key: string): T {\n  return Application.getState(key) as T;\n}",
+    "forms.ts",
+    'export function getTags(): Tag[] {\n  return (Application.getState("tags") as Tag[] | undefined) ?? [];\n}',
+  ],
+  [
+    "generic-state",
+    "forms.ts",
+    "Application.setState(toList(value), key);",
+    "forms.ts",
+    'Application.setState(toList(value), "tags");',
+  ],
+  [
+    "secure-state",
+    "network.ts",
+    'Application.setState(token, "accessToken");',
+    "network.ts",
+    'Application.setSecureState(token, "accessToken");\nApplication.setState(value, "quality");',
+  ],
   ["layout", "implementations/main.ts", "", "network.ts", ""],
   [
     "status-range",
@@ -575,10 +734,17 @@ const CONFIG = (fields) =>
 const configRules = (fields, files = {}) =>
   rules(makeRepo({ "src/Demo/pbconfig.ts": CONFIG(fields), ...files }));
 
-void test("a website's own spacing and a TLD in the directory are fine, another name is not", () => {
-  assert.ok(!configRules('name: "De mo"').includes("pbconfig-name"));
+void test("the name is the directory's, in PascalCase and without a TLD that was added to it", () => {
+  assert.ok(!configRules('name: "Demo"').includes("pbconfig-name"));
   assert.ok(!configRules('name: "Dem"').includes("pbconfig-name"));
-  assert.ok(configRules('name: "Other"').includes("pbconfig-name"));
+  for (const name of ["De mo", "De.mo", "demo", "Other"])
+    assert.ok(configRules(`name: "${name}"`).includes("pbconfig-name"), name);
+});
+
+void test("developers names somebody", () => {
+  assert.ok(configRules("developers: []").includes("pbconfig-developers"));
+  assert.ok(configRules('name: "Demo"').includes("pbconfig-developers"));
+  assert.ok(!configRules(DEVELOPERS).includes("pbconfig-developers"));
 });
 
 void test("a language tag may have a region in capitals, but not a name or a flag", () => {
@@ -630,6 +796,8 @@ void test("network.ts has a rate limiter, and a header check when it offers a by
   const limiter = 'export const limiter = new BasicRateLimiter("main", {});\n';
   assert.ok(inFile("network.ts", "").includes("rate-limiter"));
   assert.ok(!inFile("network.ts", limiter).includes("rate-limiter"));
+  const own = 'export const limiter = new MainRateLimiter("rateLimiter", {});\n';
+  assert.ok(!inFile("network.ts", own).includes("rate-limiter"));
 
   const bypass = CONFIG("capabilities: [SourceIntents.CLOUDFLARE_BYPASS_PROVIDING]");
   const withNetwork = (body) =>

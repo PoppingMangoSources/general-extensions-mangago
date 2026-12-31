@@ -94,7 +94,8 @@ template run through oxfmt with an eslint header; regenerate it when the templat
 ## SDK classes [src]
 
 - `PaperbackInterceptor(id)`: `interceptRequest`, `interceptResponse(request, response, data)`;
-  call `registerInterceptor()` in `initialise`.
+  call `registerInterceptor()` in `initialise`. Registering first removes the interceptor with the same ID
+  (`RequestManager.js` calls `unregisterInterceptor`), and inkdex's guide says the app does the same.
 - `BasicRateLimiter(id, { numberOfRequests, bufferInterval, ignoreImages })`: `bufferInterval` is
   **seconds**; `ignoreImages` only skips URLs ending in `.avif|gif|jpeg|jpg|jxl|png|webp` (an
   extensionless image URL counts against the limit); it sleeps with `Application.sleep`.
