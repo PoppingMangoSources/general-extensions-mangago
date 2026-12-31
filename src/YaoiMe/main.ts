@@ -31,7 +31,6 @@ import {
 } from "./forms";
 import {
   GENRES,
-  RELEVANCE_SORT,
   SECTION_DEFINITIONS,
   SECTIONS,
   SORT_OPTIONS,
@@ -172,7 +171,7 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
     }
     const page = metadata?.page ?? 1;
     const $ = await (section === SECTIONS.LATEST
-      ? fetchBrowsePage(page, "", this.withPreferences(), SORT_OPTIONS[0].id)
+      ? fetchBrowsePage(page, "", this.withPreferences(), "update-desc")
       : fetchDiscoverPage(section, page));
     const shown = metadata?.shown ?? [];
     return {
@@ -192,8 +191,8 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
       }));
   }
 
-  async getSortingOptions(query: SearchQuery<SearchMetadata>): Promise<SortingOption[]> {
-    return query.title.trim() ? [RELEVANCE_SORT, ...SORT_OPTIONS] : SORT_OPTIONS;
+  async getSortingOptions(_query: SearchQuery<SearchMetadata>): Promise<SortingOption[]> {
+    return SORT_OPTIONS;
   }
 
   async getAdvancedSearchForm(query: SearchQuery<SearchMetadata>): Promise<AdvancedSearchForm> {
@@ -208,12 +207,11 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
     const pasted = await this.resolveUrlQuery(query.title);
     if (pasted) return pasted;
     const page = metadata?.page ?? 1;
-    const sort = sortingOption ?? (await this.getSortingOptions(query))[0];
     const $ = await fetchBrowsePage(
       page,
       query.title,
       this.withPreferences(query.metadata),
-      sort.id,
+      sortingOption?.id ?? SORT_OPTIONS[0].id,
     );
     return {
       items: parseBrowseCards($).map(toSearchResult),

@@ -47,9 +47,13 @@ chapter still needs a phone.
 
 Checked live against the site's own sort menu, its filter panel's script and the result counts.
 
-- **Relevance** is the site's default for a search with text and is not offered without text, where
-  the default is the update time. Relevance and Random take no `dir`. Until alpha.13 every search
-  was sorted by update, so "passion" did not open on Passion.
+- **Relevance** is the site's default for a search with text. Without text its menu leaves it out, and
+  `sort=relevance` answers with the latest updates. Relevance and Random take no `dir`. Until
+  alpha.13 every search was sorted by update, so "passion" did not open on Passion.
+
+> ⚠️ Relevance leads our sort list with or without text. Alpha.13 listed it only once there was text,
+> and on a phone a search for "passion" still opened on Recently Updated (screenshot, 2026-12-31).
+
 - The menu's other sorts are `az`, `update`, `create`, `random`, `popular`, `rating`, `chapters`,
   `pages`, `year`, `volumes` and `pubstart`, each but Random with a reverse.
 

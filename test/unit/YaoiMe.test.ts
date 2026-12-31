@@ -327,24 +327,22 @@ void test("YaoiMe sorts and choices reach the site the way it reads them", async
     return requests.at(-1)!;
   };
 
-  await t.test("a search with text defaults to Relevance and browsing to updates", async () => {
-    const [first] = await YaoiMe.getSortingOptions({ title: "passion" });
-    assert.deepEqual(first, { id: "relevance", label: "Relevance" });
+  await t.test("Relevance is the first sort whether or not there is text yet", async () => {
+    // The app asks before anything is typed and keeps that first sort for the search.
+    for (const title of ["", "passion"]) {
+      const [first] = await YaoiMe.getSortingOptions({ title });
+      assert.deepEqual(first, { id: "relevance", label: "Relevance" });
+    }
     const { searchParams } = (await search("passion")).url;
     assert.equal(searchParams.get("sort"), "relevance");
     assert.equal(searchParams.has("dir"), false);
-
-    const browsing = await YaoiMe.getSortingOptions({ title: " " });
-    assert.equal(browsing[0].id, "update-desc");
-    assert.ok(browsing.every(({ id }) => id !== "relevance"));
-    const browse = (await search("", { genres: { Drama: "included" } })).url.searchParams;
-    assert.equal(`${browse.get("sort")} ${browse.get("dir")}`, "update desc");
 
     await YaoiMe.getDiscoverSectionItems(SECTION_DEFINITIONS[SECTIONS.LATEST], {
       page: 1,
       shown: [],
     });
-    assert.equal(requests.at(-1)!.url.searchParams.get("sort"), "update");
+    const latest = requests.at(-1)!.url.searchParams;
+    assert.equal(`${latest.get("sort")} ${latest.get("dir")}`, "update desc");
   });
 
   await t.test("every sort of the site is offered, popularity by its rank", async () => {

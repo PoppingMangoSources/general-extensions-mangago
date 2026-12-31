@@ -226,6 +226,9 @@ export const DEFAULT_TYPES = TYPE_OPTIONS.map(({ id }) => id);
 export const DEFAULT_RATINGS = CONTENT_RATING_OPTIONS.map(({ id }) => id);
 
 export const SORT_OPTIONS: SortingOption[] = [
+  // The app keeps the first sort it was given, even once there is text to search for, so Relevance
+  // leads the list always. Without text the site answers it with the latest updates.
+  { id: "relevance", label: "Relevance" },
   { id: "update-desc", label: "Recently Updated" },
   { id: "update-asc", label: "Oldest Update" },
   { id: "create-desc", label: "Recently Added" },
@@ -249,9 +252,6 @@ export const SORT_OPTIONS: SortingOption[] = [
   { id: "az-desc", label: "Title Z–A" },
   { id: "random", label: "Random" },
 ];
-
-// The site ranks by relevance only when there is text to search for, and then by default.
-export const RELEVANCE_SORT: SortingOption = { id: "relevance", label: "Relevance" };
 
 export const UPDATED_WITHIN_OPTIONS: Tag[] = [
   { id: "1", title: "24 Hours" },

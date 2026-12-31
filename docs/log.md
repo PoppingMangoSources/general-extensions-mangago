@@ -136,3 +136,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-31: NovelArchive (alpha.71) and AllManga (alpha.10) follow it too, and their rate limiters work for the first time: each had the same ID as the interceptor registered after it.
 - 2026-12-31: YaoiMe sorts and filters checked live: Relevance as the search default, the popularity
   direction, and the filters that take a single value.
+- 2026-12-31: YaoiMe lists Relevance first always, after alpha.13 still opened on Recently Updated on a phone;
+  the trap is a rule and a note, `sort-default`.
