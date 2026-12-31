@@ -2,7 +2,7 @@
 title: AllManga
 type: subsystem
 created: 2026-12-22
-updated: 2026-12-30
+updated: 2026-12-31
 sources:
   - code: src/AllManga/
   - code: test/unit/AllManga.test.ts
@@ -41,7 +41,12 @@ in the shape of inkdex's December 2026 guide. Everything here was checked agains
 
 > ⚠️ Every query, lists included, can answer `Too many requests, please try again in N seconds.` as
 > a 200 with `errors`. `makeRequest` waits that long and retries. The human check was only seen on
-> chapters: lists and details still answered while it was up. A rejected query is a 400.
+> chapters: lists and details still answered while it was up. A rejected query is a 400, whose message
+> the interceptor adds to its error.
+
+> ⚠️ The rate limiter did nothing until alpha.10: it and the interceptor were both registered as `"main"`, and the
+> second registration removes the first. It now has its own ID and allows 10 requests a second, so the 9
+> requests of Discover never wait. On 2026-12-31 the API answered 18 small queries within a second.
 
 > ⚠️ A chapter lists several servers. `streamerId: "allanime"` is the site's own
 > (`ytimgf.youtube-anime.com`) and was on every chapter sampled. `mangalife` heads were

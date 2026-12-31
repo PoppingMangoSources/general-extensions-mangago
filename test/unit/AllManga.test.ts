@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CloudflareError, type Chapter, type Request } from "@paperback/types";
+import { CloudflareError, type Chapter, type Request, type Response } from "@paperback/types";
 
 import { SAFE_ID, unsafeIds } from "./helpers/ids";
+import { interceptorIds, requestApp } from "./helpers/requests";
 
 // The site's dates are UTC, which only shows away from UTC.
 process.env.TZ = "America/New_York";
@@ -32,21 +33,20 @@ const answerWith = (answers: unknown[], webViewResult?: string, state: object = 
   const webViews: WebView[] = [];
   Object.assign(globalThis, {
     Application: {
-      Selector: () => "selector",
       getState: (key: string) => state[key as keyof typeof state],
+      setState: () => {},
       getDefaultUserAgent: async () => "test",
       decodeHTMLEntities: (value: string) => value,
       arrayBufferToUTF8String: (body: string) => body,
-      scheduleRequest: async (request: Request) => {
+      ...requestApp(async (request: Request) => {
         requests.push(request);
         const answer = answers[requests.length - 1] ?? answers.at(-1);
         if (answer instanceof Error) throw answer;
-        if (typeof answer === "number") return [{ status: answer, headers: {} }, "error page"];
-        return [
-          { status: 200, headers: {} },
-          typeof answer === "string" ? answer : JSON.stringify(answer),
-        ];
-      },
+        const head = { status: 200, headers: {}, cookies: [] } as unknown as Response;
+        if (typeof answer === "number") return [{ ...head, status: answer }, "error page"];
+        if (Array.isArray(answer)) return [{ ...head, ...answer[0] }, answer[1]];
+        return [head, typeof answer === "string" ? answer : JSON.stringify(answer)];
+      }),
       sleep: async (seconds: number) => {
         sleeps.push(seconds);
       },
@@ -61,6 +61,10 @@ const answerWith = (answers: unknown[], webViewResult?: string, state: object = 
 // The source reads its cookie store as it loads, so the app has to exist first.
 answerWith([]);
 const { AllManga } = await import("../../src/AllManga/main");
+const { mainInterceptor, mainRateLimiter, makeRequest } =
+  await import("../../src/AllManga/network");
+// The rate limiter is left out, so that only its own test waits
+mainInterceptor.registerInterceptor();
 const { SearchForm } = await import("../../src/AllManga/forms/search");
 const { SettingsForm } = await import("../../src/AllManga/forms/settings");
 const { parseChapters, parseMangaDetails, parseMangaList, parsePages, parsePopular, parseRelated } =
@@ -121,9 +125,13 @@ void test("the web view loads the site's page itself when the request for it fai
 });
 
 void test("a Cloudflare challenge on the site's page is left to the app", async () => {
-  const challenge = new CloudflareError({ url: "https://mkissa.to/manga", method: "GET" });
+  const challenge = [{ status: 403, headers: { "cf-mitigated": "challenge" } }, "Just a moment..."];
   const { webViews } = answerWith([failure("NEED_CAPTCHA"), challenge]);
-  await assert.rejects(AllManga.getChapterDetails(chapter), (error) => error === challenge);
+  await assert.rejects(AllManga.getChapterDetails(chapter), (error) => {
+    assert.ok(error instanceof CloudflareError);
+    assert.equal(error.resolutionRequest.url, "https://mkissa.to/manga");
+    return true;
+  });
   assert.equal(webViews.length, 0);
 });
 
@@ -149,6 +157,34 @@ void test("any other API error is reported at once", async () => {
   await assert.rejects(AllManga.getChapterDetails(chapter), /Cannot query field/);
   assert.equal(requests.length, 1);
   assert.equal(webViews.length, 0);
+});
+
+void test("a rejected query keeps the API's explanation", async () => {
+  const rejected = JSON.stringify({ errors: [{ message: 'Cannot query field "nope".' }] });
+  answerWith([[{ status: 400 }, rejected]]);
+  await assert.rejects(
+    AllManga.getChapterDetails(chapter),
+    /failed with status 400: Cannot query field .*nope/,
+  );
+  answerWith([522]);
+  await assert.rejects(AllManga.getChapterDetails(chapter), /failed with status 522$/);
+});
+
+void test("the rate limiter stays registered, and doesn't slow down opening Discover", async () => {
+  const { sleeps } = answerWith([{ data: {} }]);
+  await AllManga.initialise();
+  assert.deepEqual(interceptorIds(), ["rateLimiter", "cookie_store", "interceptor"]);
+  const requests = (count: number) =>
+    Promise.all(
+      Array.from({ length: count }, () =>
+        makeRequest({ url: "https://api.mkissa.net/api", method: "POST" }),
+      ),
+    );
+  await requests(9);
+  assert.equal(sleeps.length, 0);
+  await requests(1);
+  assert.equal(sleeps.length, 1, "10 requests fill the second");
+  mainRateLimiter.unregisterInterceptor();
 });
 
 const readPages = (edges: unknown[], quality?: string) => {
