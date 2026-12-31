@@ -49,7 +49,12 @@ if the version is wrong.
 
 - Reread inkdex's CONTRIBUTING.md, its AGENTS.md and its AI policy (`inkdex/.github`): all changed in December 2026.
 - Read `review.md` against `git diff upstream/0.9/stable feature/<name>`.
-- If the source is on a generic theme, it goes to that theme's repository instead.
+- If the source is on a generic theme, it goes to that theme's repository instead: `src/generic` with a
+  `config.ts` (`basePbConfig`, `BASE_VERSION`, `customVersion`), and per website a `pbconfig.ts` that sets
+  `name`, `description` and only what differs. Never hardcode its version, and add maintainers to the
+  base list instead of replacing it.
+- Workflows and configuration files change in `inkdex/template-extensions` first, never in the
+  repository a source goes to.
 - Check the README URL the script inserted.
 - Fill in the template (`inkdex/general-extensions/.github/pull_request_template.md`): summary
   in one to three sentences, every box honestly, the AI-assistance box. Say what was exercised

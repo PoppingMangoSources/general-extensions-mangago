@@ -80,6 +80,25 @@ messages, which the contributor reads and edits before opening a pull request; p
 joined the list of texts a person writes; and it covers only work meant for inkdex, all of its existing
 commits included.
 
+On 2026-12-31 celarye revised the guide (`inkdex/extensions` `ef43871b`, on the branch
+`docs/gen-contrib-impr`; not on `master` when read). What changed, and where it is kept now:
+
+| Guide, 2026-12-31                                                                                 | Ours                                                                                      |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| the interceptor throws for the status and the challenge, `makeRequest` sends and decodes          | `request-checks`; `standards.md` §4 had it in `makeRequest`, as the guide did             |
+| "Registering one replaces any other with the same ID"                                             | `interceptor-id`, a failure: the runtime's `registerInterceptor` unregisters the ID first |
+| cookie storage before the main interceptor, only one of them                                      | `cookie-order`, `interceptor-id`                                                          |
+| a `CloudflareError` has the failed request's URL and `GET`; only the Cloudflare cookies are saved | `cloudflare-url`, `cloudflare-cookies`; a comment allows an exception                     |
+| a get and a set function for every saved value, no generic helper, secure state for logins        | `generic-state`, `secure-state`; niclim's `saveSetting(form, key, value)` goes            |
+| `name` in PascalCase without spaces                                                               | `pbconfig-name`, reversed: we accepted the website's spacing                              |
+| `developers`, `ExtensionImpl<typeof pbconfig>`                                                    | `pbconfig-developers`, `main-implements`                                                  |
+| tests skip a whole group or pass a search string, and hardcode no title                           | `test-file`, `test-hardcoded`; AllManga's test had One Piece in it                        |
+| branding of section and filter titles, REUSE tool, template repository, generic configs           | read by a person: `standards.md` §1 and §2, `submission.md`                               |
+
+Calibrated on the 22 merged sources: `interceptor-id` finds MangaFox, MangaKatana and PunkRecords, `request-checks` and
+`cloudflare-url` 16 each, `main-implements`, `cookie-order` and `generic-state` 3 each. Merged code predates the
+revision, so all but `interceptor-id` are notes outside a submission.
+
 `check-sources.mjs --submission` was calibrated on 2026-12-30. Batcave (#309) has no failures, and
 `template-extensions` only the description, which has no website to name. 21 of the 22 merged sources
 break at least one of its rules. Two of our own checks contradicted the guide and were corrected: a space in

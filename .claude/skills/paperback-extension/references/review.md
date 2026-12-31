@@ -52,7 +52,9 @@ from the code or a live response is unverified: say so.
 ## Failure paths
 
 - **No blanket catch; every request-path catch rethrows CloudflareError.**
-- **The only Cloudflare check is the header, in makeRequest.**
+- **The interceptor alone checks the cf-mitigated header and the status; makeRequest only sends and decodes.**
+- **Every interceptor and the rate limiter have their own ID, and the limit suits the site now that it applies.**
+- **A CloudflareError asks for the failed request's own URL**, or a comment says why another page.
 - **No error is caught to return an empty result; a missing id or title throws.**
 - **Locked, empty and malformed readers throw a useful error; the newest chapter opens.**
 
@@ -68,7 +70,8 @@ from the code or a live response is unverified: say so.
 - **`check-sources.mjs --submission <Name>` passes**, and CONTRIBUTING.md was reread.
 - **main.ts has no parsing or response checks; parsers take only the body.**
 - **No in-memory cache, no processTitlesForUpdates probe, no src/utils import.**
-- **The icon has no padding, section titles are unique.**
+- **The icon has no padding, section titles are unique, and names and titles are the website's own.**
+- **Each saved value has its own get and set function; tokens and passwords are in secure state.**
 - **A person wrote the PR title and text, and read the commit message.**
 
 ## Shipping

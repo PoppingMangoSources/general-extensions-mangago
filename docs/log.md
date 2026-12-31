@@ -81,3 +81,4 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: `0.9/test` became the default branch. Workflows that call a site use FlareSolverr, the
   scheduled tests run daily, Registry Management is limited to inkdex, and `platform.md` is checked
   against the installed SDK.
+- 2026-12-31: The guides, source rules, scaffolder and self-review follow inkdex's guide of 2026-12-31: checks in the interceptor, an ID per interceptor, state functions, PascalCase names and tests without a hardcoded title.

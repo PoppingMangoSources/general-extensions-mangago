@@ -72,12 +72,15 @@ Condensed from niclim's guide; `references/standards.md` has the full list with 
 
 **inkdex's guide wins.** Their CONTRIBUTING.md was rewritten in December 2026 and says to follow it over
 existing code, so a new source and a submission follow it, and it replaces parts of niclim's guide. Our
-older sources are brought up to it when they are next submitted, not all at once.
+older sources are brought up to it when they are next submitted, not all at once. We follow its
+2026-12-31 revision (`ef43871b`, still on inkdex's `docs/gen-contrib-impr` branch that day).
 
 **Files.** `main.ts` holds the `ExtensionImpl` class and the exported instance, nothing else: it builds a
 request, passes the body to a parser and adds what it already knows. `models.ts`: every type and
 constant. `network.ts`: the rate limiter, the interceptors and `makeRequest`, the only function that sends
-requests. `parsers.ts`: functions that take only a response body. `forms.ts`: the forms, and a get and set
+requests. The interceptor throws for a challenge and a failed status, so images are covered too;
+`makeRequest` only sends and decodes. `parsers.ts`: functions that take only a response body. `forms.ts`: the
+forms, and a get and set
 function per setting; with both a search and a settings form it is `forms/search.ts` and
 `forms/settings.ts` (owner). `utils.ts` almost never. `pbconfig.ts`, `static/icon.png`. A file too large to
 navigate may become a directory of the same name; no other top-level names.
@@ -94,8 +97,8 @@ call site. Filter and settings-store logic never goes in `utils`.
 **Aggressive simplification (niclim).** Delete dead code. Inline single-use constants and any
 function whose body only renames, adds `?? default`, reads a property or delegates one call. Fold
 single-use guards into what they guard. Collapse wrappers of wrappers. Return new objects rather
-than mutating inputs. No base classes for sharing small helpers: free functions taking the
-instance (`saveSetting(form, key, value)`). Do not replicate a site's confusing behaviour just
+than mutating inputs. No base classes for sharing small helpers: use free functions, but never a generic
+one around the state (guide). Do not replicate a site's confusing behaviour just
 because the site does it (niclim on #264).
 
 **Parsers and models (niclim).** One generic list parser (`parseMangaList`) returning a generic
@@ -112,7 +115,8 @@ only when the site really serves a title from varying hosts. Sanitise with the c
 
 **State and caching (niclim).** No `try/catch` around non-throwing SDK calls. No in-memory `Map`
 caches at all (celarye wants caching in the toolchain): request a list that changes, make one that does
-not a constant. No TTL or timestamp machinery, no second cache over app state.
+not a constant. No TTL or timestamp machinery, no second cache over app state. Every saved value has its own
+get and set function; login tokens and passwords go through `setSecureState` (guide).
 
 **HTML and types (niclim).** `$: cheerio.CheerioAPI`; selections `cheerio.Cheerio<AnyNode>`
 (`import type { AnyNode } from "domhandler"`); never `Cheerio<any>`, never `any`, no random casts.
@@ -150,6 +154,8 @@ empty docblocks or narration. Clear, grammatical names.
 Read `references/platform.md` before touching any of these:
 
 - No timers on the device: `Application.sleep(seconds)`.
+- Registering an interceptor removes the one with the same ID, silently: a rate limiter and an
+  interceptor both called `"main"` leave the source without a rate limiter.
 - `crypto.subtle` exists on the device but only for SHA digests, HMAC, AES-GCM/CBC, HKDF/PBKDF2.
   The test VM hands sources Node's full WebCrypto, so AES-CTR passes `npm test` and fails on the
   phone (Toonkotsu does CTR in TypeScript and tests it in `test/unit`).

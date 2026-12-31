@@ -206,17 +206,17 @@ Extensions run in a JS runtime that is **not a browser**, several globals are mi
 
 ### Centralized Cloudflare detection
 
-- **Detect the challenge once**, in `makeRequest` for new sources (`standards.md` section 4) and in `interceptResponse` in our older ones, not via a scattered per-call `throwOnCF` flag. Throw with the _challenged request's_ url and method, not the bare domain: [review]
+- **Detect the challenge once**, in `interceptResponse` (`standards.md` section 4), not in `makeRequest` or via a scattered per-call `throwOnCF` flag. Throw with the _challenged request's_ url, not the bare domain, and always as a `GET`: [review]
 
 ```ts
 throw new CloudflareError({
   url: request.url,
-  method: request.method ?? "GET",
+  method: "GET",
   headers: { "user-agent": await Application.getDefaultUserAgent() },
 });
 ```
 
-- Prefer one shared detection: header `cf-mitigated === "challenge"` (optionally combined with a 403 and a challenge-title regex).
+- One shared detection: the header `cf-mitigated === "challenge"` alone.
 - **Exception for JSON-API sources:** when the challenge lands on an API/JSON path that can't render the interstitial, throw the `CloudflareError` to the site root (`\`${DOMAIN}/\``) instead of the API url, solving it there clears the clearance cookie domain-wide. Comment why (the API path can't display the challenge). This is the one sanctioned reason to deviate from "throw the challenged request's url."
 - Use the current bypass hook `cloudflareBypassCompleted(request, cookies, localStorage)` (interface `CloudflareBypassRequestProviding`). **Never the deprecated `saveCloudflareBypassCookies`.**
 - Persist the captured cookies. A `cf` / `_cf` / `__cf` prefix filter is the default for a **static** site behind pure Cloudflare:
