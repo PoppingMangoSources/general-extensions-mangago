@@ -2,7 +2,7 @@
 title: Source checks
 type: operation
 created: 2026-11-02
-updated: 2026-12-30
+updated: 2026-12-31
 sources:
   - code: scripts/check-sources.mjs
   - code: scripts/tests/check-sources.test.mjs
@@ -12,7 +12,7 @@ sources:
   - code: .claude/settings.json
   - code: .github/workflows/source-checks.yaml
   - code: .github/workflows/bundle-deploy.yaml
-verified_at: 5818380f
+verified_at: 4396058d
 ---
 
 # Source checks
@@ -35,14 +35,16 @@ inside a `Metadata` object fail.
 ## Our backlog (a note, not a failure, while it is unchanged)
 
 Since 2026-11-22 a custom test file that the comparison base already had is a NOTE, so it never blocks an
-unrelated push to that source; changing it still fails. A spaced `name` is fine since 2026-12-30: inkdex's
-guide asks for exactly the name the website uses. The owner keeps the display names (LuaComic stays
+unrelated push to that source; changing it still fails. A spaced `name` is a note again since 2026-12-31, and
+fails a submission: inkdex's guide asks for PascalCase without spaces. The owner keeps the display names (LuaComic stays
 "Lua Comic"; the id is the folder, so a rename would not need a migration, but the label is the owner's choice).
 
 - Generated test file replaced by custom cases: BunManga, Chikari, Cocomic, LikeManga, LuaComic,
   MangaHere, MangaHome (no test file at all), MVLEMPYR, Ranobes, RinkoComics, RokariComics,
   StoneScape, VyManga.
 - README does not list: LuaComic, ScansGG, TempleScan.
+- MyReadingManga, TempleScan and ValirScans: `interceptor-id`, so they have no working rate limiter. Each needs its
+  limit and its image addresses checked when it is fixed, since the limit starts to apply.
 - Cocomic: missing license header. KingOfShojo: empty catch. YaoiMe: `metadata-undefined`.
 
 ## inkdex's guide as rules, 2026-12-30
@@ -59,6 +61,20 @@ rating, the request rate, whether the last page comes from the response, and whe
 > finding has to be added to its pattern.
 
 > ⚠️ `gh` picks inkdex's repository here, since `upstream` is a remote. Always pass `-R`.
+
+## The revision of 2026-12-31
+
+Eleven rules were added: `interceptor-id`, `interceptor-registered`, `cookie-order`, `request-checks`,
+`cloudflare-url`, `cloudflare-cookies`, `generic-state`, `secure-state`, `main-implements`, `pbconfig-developers` and
+`test-hardcoded`; `pbconfig-name` and `test-file` changed sides. `evidence.md` in the skill maps each to the guide's text.
+`interceptor-id` alone fails outside a submission. Three merged sources break it, but the SDK's own code shows
+that the first of two interceptors with one ID is gone.
+
+> ⚠️ A limiter can be used without being registered: MangaHere's interceptor calls its reader limiter itself, so
+> `interceptor-registered` accepts a call to `interceptRequest`.
+
+> ⚠️ Unit tests that stub `scheduleRequest` skip the interceptors, so they can't see a check that lives there.
+> `test/unit/helpers/requests.ts` sends a request through the registered ones, by ID like the app.
 
 ## Repository and commit gates
 
