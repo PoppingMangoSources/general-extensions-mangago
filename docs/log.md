@@ -138,3 +138,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
   direction, and the filters that take a single value.
 - 2026-12-31: YaoiMe lists Relevance first always, after alpha.13 still opened on Recently Updated on a phone;
   the trap is a rule and a note, `sort-default`.
+- 2026-12-31: YaoiMe's sorts use the site's names with ↓ and ↑. NovelArchive's submission was rebased for inkdex's
+  test workflow of that day, which ignores Cloudflare failures; its six tests passed live through a browser.

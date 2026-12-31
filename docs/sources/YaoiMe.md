@@ -56,6 +56,8 @@ Checked live against the site's own sort menu, its filter panel's script and the
 
 - The menu's other sorts are `az`, `update`, `create`, `random`, `popular`, `rating`, `chapters`,
   `pages`, `year`, `volumes` and `pubstart`, each but Random with a reverse.
+  Both directions carry the site's name and an arrow (owner's choice, alpha.15): ↓ has the highest or
+  newest first, ↑ the lowest, the oldest or A to Z.
 
 > ⚠️ `popular` sorts by rank, so `asc` is the most popular. Until alpha.13 Most Popular sent `desc`
 > and listed the least popular titles.

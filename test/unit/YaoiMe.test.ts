@@ -353,8 +353,18 @@ void test("YaoiMe sorts and choices reach the site the way it reads them", async
         " ",
       ),
     );
-    const popular = options.find(({ label }) => label === "Most Popular");
-    assert.equal((await search("", {}, popular)).url.searchParams.get("dir"), "asc");
+    const dirOf = async (label: string) => {
+      const sort = options.find((option) => option.label === label);
+      return (await search("", {}, sort)).url.searchParams.get("dir");
+    };
+    // The owner's choice: one name for both directions, where ↓ has the highest or newest first.
+    for (const { id, label } of options) {
+      if (id.includes("-")) assert.match(label, /^[A-Z][A-Za-z ]+ [↓↑]$/);
+    }
+    assert.equal(await dirOf("Chapters ↓"), "desc");
+    assert.equal(await dirOf("Chapters ↑"), "asc");
+    assert.equal(await dirOf("Title ↑"), "asc");
+    assert.equal(await dirOf("Popularity ↓"), "asc");
     const random = options.find(({ label }) => label === "Random");
     assert.equal((await search("", {}, random)).url.searchParams.has("dir"), false);
   });
