@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-30T23:40:56.095Z",
+  "buildTime": "2026-12-31T01:08:36.034Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -612,7 +612,7 @@
     {
       "name": "Toonkotsu",
       "description": "Extension that pulls content from toonkotsu.com.",
-      "version": "1.0.0-alpha.42",
+      "version": "1.0.0-alpha.43",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "MATURE",
