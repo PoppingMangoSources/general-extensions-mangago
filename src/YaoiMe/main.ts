@@ -31,6 +31,7 @@ import {
 } from "./forms";
 import {
   GENRES,
+  RELEVANCE_SORT,
   SECTION_DEFINITIONS,
   SECTIONS,
   SORT_OPTIONS,
@@ -191,8 +192,8 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
       }));
   }
 
-  async getSortingOptions(_query: SearchQuery<SearchMetadata>): Promise<SortingOption[]> {
-    return SORT_OPTIONS;
+  async getSortingOptions(query: SearchQuery<SearchMetadata>): Promise<SortingOption[]> {
+    return query.title.trim() ? [RELEVANCE_SORT, ...SORT_OPTIONS] : SORT_OPTIONS;
   }
 
   async getAdvancedSearchForm(query: SearchQuery<SearchMetadata>): Promise<AdvancedSearchForm> {
@@ -207,11 +208,12 @@ class YaoiMeExtension implements ExtensionImpl<typeof YaoiMeConfig> {
     const pasted = await this.resolveUrlQuery(query.title);
     if (pasted) return pasted;
     const page = metadata?.page ?? 1;
+    const sort = sortingOption ?? (await this.getSortingOptions(query))[0];
     const $ = await fetchBrowsePage(
       page,
       query.title,
       this.withPreferences(query.metadata),
-      sortingOption?.id ?? SORT_OPTIONS[0].id,
+      sort.id,
     );
     return {
       items: parseBrowseCards($).map(toSearchResult),

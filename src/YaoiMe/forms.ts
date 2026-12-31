@@ -28,6 +28,7 @@ import {
   STATE_KEYS,
   TITLE_LANGUAGE_OPTIONS,
   TYPE_OPTIONS,
+  UPDATED_WITHIN_OPTIONS,
   type Preferences,
   type SearchMetadata,
   type SearchFilters,
@@ -405,7 +406,7 @@ export class YaoiMeAdvancedSearchForm extends AdvancedSearchForm {
           value: this.statuses,
           items: this.options.statuses,
           minItemCount: 0,
-          maxItemCount: this.options.statuses.length,
+          maxItemCount: 1,
           onValueChange: Application.Selector(
             this as YaoiMeAdvancedSearchForm,
             "handleStatusesChange",
@@ -417,7 +418,7 @@ export class YaoiMeAdvancedSearchForm extends AdvancedSearchForm {
           value: this.demographics,
           items: this.options.demographics,
           minItemCount: 0,
-          maxItemCount: this.options.demographics.length,
+          maxItemCount: 1,
           onValueChange: Application.Selector(
             this as YaoiMeAdvancedSearchForm,
             "handleDemographicsChange",
@@ -527,7 +528,7 @@ export class YaoiMeAdvancedSearchForm extends AdvancedSearchForm {
           ),
         }),
         InputRow("min_rating", {
-          title: "Minimum Rating",
+          title: "Minimum Rating (0 to 100)",
           value: this.minRating,
           onValueChange: Application.Selector(
             this as YaoiMeAdvancedSearchForm,
@@ -535,16 +536,20 @@ export class YaoiMeAdvancedSearchForm extends AdvancedSearchForm {
           ),
         }),
         InputRow("max_rating", {
-          title: "Maximum Rating",
+          title: "Maximum Rating (0 to 100)",
           value: this.maxRating,
           onValueChange: Application.Selector(
             this as YaoiMeAdvancedSearchForm,
             "handleMaxRatingChange",
           ),
         }),
-        InputRow("updated_within", {
-          title: "Updated Within (days)",
-          value: this.updatedWithin,
+        SelectRow("updated_within", {
+          title: "Updated Within",
+          layout: "flow",
+          value: this.updatedWithin ? [this.updatedWithin] : [],
+          items: UPDATED_WITHIN_OPTIONS,
+          minItemCount: 0,
+          maxItemCount: 1,
           onValueChange: Application.Selector(
             this as YaoiMeAdvancedSearchForm,
             "handleUpdatedWithinChange",
@@ -618,8 +623,8 @@ export class YaoiMeAdvancedSearchForm extends AdvancedSearchForm {
   async handleTypesChange(value: string[]): Promise<void> {
     this.types = value;
   }
-  async handleUpdatedWithinChange(value: string): Promise<void> {
-    this.updatedWithin = value;
+  async handleUpdatedWithinChange(value: string[]): Promise<void> {
+    this.updatedWithin = value[0] ?? "";
   }
   async handleYearFromChange(value: string): Promise<void> {
     this.yearFrom = value;

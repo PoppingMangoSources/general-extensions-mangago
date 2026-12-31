@@ -2,7 +2,7 @@
 title: YaoiMe
 type: subsystem
 created: 2026-11-02
-updated: 2026-12-30
+updated: 2026-12-31
 sources:
   - code: src/YaoiMe/parsers.ts
   - code: src/YaoiMe/forms.ts
@@ -32,8 +32,8 @@ verified_at: pending
   already shown; Latest continues through `/browse` sorted by update, because `/discover/latest` is
   a 404. Popular Updates has nothing more.
 - **Cookies**: Hidden Genres, Hidden Tags and Title Language are the site's own settings, sent as
-  its settings cookie on pages the site renders. Browse sends neutral hidden lists and its own
-  languages, since the cookie otherwise narrows a search a second time.
+  its settings cookie on pages the site renders. Browse sends the search's own languages, types and
+  ratings there, since the saved ones would narrow a search a second time.
 - **Title page**: details and the chapter list are the same page, so the next `getChapters` reuses
   the one details loaded. An update check drops it first.
 - **Genres** are a constant of 38; tags still load once from `/browse`.
@@ -42,6 +42,31 @@ verified_at: pending
 The parsers and the page-list decryption were checked against saved live pages on 2026-12-30.
 Requests to the signed reader endpoint get a 403 from Cloudflare on this machine, so opening a
 chapter still needs a phone.
+
+## Sorts and filters, 2026-12-31
+
+Checked live against the site's own sort menu, its filter panel's script and the result counts.
+
+- **Relevance** is the site's default for a search with text and is not offered without text, where
+  the default is the update time. Relevance and Random take no `dir`. Until alpha.13 every search
+  was sorted by update, so "passion" did not open on Passion.
+- The menu's other sorts are `az`, `update`, `create`, `random`, `popular`, `rating`, `chapters`,
+  `pages`, `year`, `volumes` and `pubstart`, each but Random with a reverse.
+
+> ⚠️ `popular` sorts by rank, so `asc` is the most popular. Until alpha.13 Most Popular sent `desc`
+> and listed the least popular titles.
+
+> ⚠️ `type`, `content`, `status` and `demographic` each take **one** value. A comma-separated list
+> filters nothing: `type=manga,manhwa` returned all 47,759 English titles. Until alpha.13 a search
+> with several of them, or with one rating or type hidden in the settings, was not filtered. One
+> type or rating goes in the address; several go in the settings cookie as the rest being hidden.
+> Status and demographic have no such setting, so the form takes one, like the site's.
+
+- The cookie leaves in the titles the site has no type or rating for (about 4,500 in English).
+- `langs`, `genre`, `without`, `tags` and `withoutTags` do take lists; two genres mean both.
+- Updated Within offers the site's five choices. The two rating fields are out of 100.
+- The browse state also has a `source` value (`source=comix` narrows the list), but the site shows no
+  control or list of names for it, so the form does not offer it.
 
 ## Coverless cards
 

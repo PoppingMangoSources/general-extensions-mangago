@@ -442,7 +442,15 @@ export const parseMangaDetails = ($: cheerio.CheerioAPI, mangaId: string): Sourc
   const synopsisHeading = $("h2")
     .filter((_, element) => cleanText($(element).text()) === "Synopsis")
     .first();
-  const synopsis = cleanText(synopsisHeading.parent().find(".prose-text").first().text());
+  const synopsis = synopsisHeading
+    .parent()
+    .find(".prose-text")
+    .first()
+    .text()
+    .split(/\n+/)
+    .map(cleanText)
+    .filter(Boolean)
+    .join("\n\n");
   const thumbnailUrl = absoluteUrl($("[class*='grid-area:cover'] img").first().attr("src"), true);
   const additionalInfo: Record<string, string> = {};
   for (const [label, name] of Object.entries(FACT_NAMES)) {

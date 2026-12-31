@@ -80,20 +80,21 @@ export class YaoiMeInterceptor extends PaperbackInterceptor {
   }
 }
 
+const unselected = (options: { id: string }[], selected: string[]): string[] =>
+  options.map(({ id }) => id).filter((id) => !selected.includes(id));
+
 // The site reads its settings from this cookie. It goes into the cookie jar beside the clearance the
 // cookie store adds: a cookie header would replace that jar and every request be challenged again.
 const settingsCookie = (overrides: Record<string, string[]> = {}): string => {
   const preferences = getPreferences();
-  const hidden = (options: { id: string }[], shown: string[]) =>
-    options.map(({ id }) => id).filter((id) => !shown.includes(id));
   return encodeURIComponent(
     JSON.stringify({
       chapterLangs: preferences.chapterLanguages,
-      hiddenRatings: hidden(CONTENT_RATING_OPTIONS, preferences.contentRatings),
+      hiddenRatings: unselected(CONTENT_RATING_OPTIONS, preferences.contentRatings),
       hiddenTags: [...preferences.hiddenGenres.map(fromTagId), ...preferences.hiddenTags]
         .map((name) => name.toLowerCase())
         .slice(0, MAX_HIDDEN),
-      hiddenTypes: hidden(TYPE_OPTIONS, preferences.contentTypes),
+      hiddenTypes: unselected(TYPE_OPTIONS, preferences.contentTypes),
       officialOnly: preferences.officialOnly,
       titleLang: preferences.titleLanguage,
       ...overrides,
@@ -122,9 +123,11 @@ const values = (state: SearchMetadata["genres"], selected: "included" | "exclude
     .filter(([, value]) => value === selected)
     .map(([id]) => fromTagId(id));
 
-// Naming every type or rating would leave out the titles the site has none for.
-const unlessAll = (selected: string[] | undefined, options: { id: string }[]) =>
-  selected?.length === options.length ? undefined : selected;
+// The site's address takes one type and one rating, and a list there filters nothing. Several are
+// asked for through the settings cookie instead, as the rest being hidden.
+const single = (selected: string[] = []) => (selected.length === 1 ? selected : undefined);
+const hiddenByChoice = (options: { id: string }[], selected: string[] = []) =>
+  selected.length > 1 ? unselected(options, selected) : [];
 
 export const browseUrl = (
   page: number,
@@ -132,12 +135,12 @@ export const browseUrl = (
   metadata: SearchMetadata,
   sortingId: string,
 ): string => {
-  const [sort = "update", dir = "desc"] = sortingId.split("-");
+  const [sort, dir] = sortingId.split("-");
   const url = new URL(`${DOMAIN}/browse`)
     .setQueryItem("page", String(page))
-    .setQueryItem("sort", sort)
-    .setQueryItem("dir", dir);
+    .setQueryItem("sort", sort);
   const entries: [string, string | string[] | undefined][] = [
+    ["dir", dir],
     ["q", query.trim() || undefined],
     ["anime", metadata.anime ? "1" : undefined],
     ["langs", metadata.languages],
@@ -148,9 +151,9 @@ export const browseUrl = (
     ["author", metadata.author],
     ["artist", metadata.artist],
     ["publisher", metadata.publisher],
-    ["type", unlessAll(metadata.types, TYPE_OPTIONS)],
+    ["type", single(metadata.types)],
     ["status", metadata.statuses],
-    ["content", unlessAll(metadata.ratings, CONTENT_RATING_OPTIONS)],
+    ["content", single(metadata.ratings)],
     ["demographic", metadata.demographics],
     ["yearFrom", metadata.yearFrom],
     ["yearTo", metadata.yearTo],
@@ -170,11 +173,11 @@ export const browseUrl = (
 };
 
 // A search says all of its own filters, so what the settings hide must not narrow it again.
-const browseSettings = (languages: string[] = []) => ({
+const browseSettings = ({ languages = [], ratings, types }: SearchMetadata = {}) => ({
   chapterLangs: languages,
-  hiddenRatings: [],
+  hiddenRatings: hiddenByChoice(CONTENT_RATING_OPTIONS, ratings),
   hiddenTags: [],
-  hiddenTypes: [],
+  hiddenTypes: hiddenByChoice(TYPE_OPTIONS, types),
 });
 
 export const fetchFiltersPage = (): Promise<cheerio.CheerioAPI> =>
@@ -203,7 +206,7 @@ export const fetchBrowsePage = (
   metadata: SearchMetadata,
   sortingId: string,
 ): Promise<cheerio.CheerioAPI> =>
-  fetchDocument(browseUrl(page, query, metadata, sortingId), browseSettings(metadata.languages));
+  fetchDocument(browseUrl(page, query, metadata, sortingId), browseSettings(metadata));
 
 export const fetchSeriesPage = (mangaId: string): Promise<cheerio.CheerioAPI> =>
   fetchDocument(`${DOMAIN}${mangaId}`);

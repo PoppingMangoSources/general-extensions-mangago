@@ -31,7 +31,7 @@ this wiki's own rules are in [AGENTS.md](AGENTS.md).
 - [ValirScans](sources/ValirScans.md): Flight reader props, access flags and chapter images.
 - [VyManga](sources/VyManga.md): refreshing expiring chapter links without changing library IDs.
 - [XCOMIC](sources/XCOMIC.md): edition merging, server deduplication and complete chapter lists.
-- [YaoiMe](sources/YaoiMe.md): the signed reader API, one-request home, image addresses the limiter misses, filters and chapter variants.
+- [YaoiMe](sources/YaoiMe.md): the signed reader API, one-request home, image addresses the limiter misses, sorts, single-value filters and chapter variants.
 
 - [Cocomic](sources/Cocomic.md): redesigned home, details and reader.
 

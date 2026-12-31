@@ -295,3 +295,122 @@ void test("YaoiMe request routing and retry behavior", async (t) => {
     assert.equal(result.items[0].mangaId, "/series/80778/name");
   }
 });
+
+void test("YaoiMe sorts and choices reach the site the way it reads them", async (t) => {
+  const requests: { url: globalThis.URL; settings: Record<string, string[]> }[] = [];
+  const state: Record<string, unknown> = {};
+  Object.defineProperty(globalThis, "Application", {
+    configurable: true,
+    value: {
+      decodeHTMLEntities: (v: string) => v,
+      getState: (key: string) => state[key],
+      Selector: (object: unknown, method: string) => ({ object, method }),
+      arrayBufferToUTF8String: (buffer: ArrayBuffer) => new TextDecoder().decode(buffer),
+      scheduleRequest: async (request: { url: string; cookies: Record<string, string> }) => {
+        requests.push({
+          url: new globalThis.URL(request.url),
+          settings: JSON.parse(decodeURIComponent(request.cookies["yf.settings"])) as Record<
+            string,
+            string[]
+          >,
+        });
+        return [{ status: 200 }, new TextEncoder().encode("").buffer];
+      },
+    },
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "Application"));
+  const { YaoiMe } = await import("../../src/YaoiMe/main");
+  const { SECTIONS, SECTION_DEFINITIONS } = await import("../../src/YaoiMe/models");
+  const { parseMangaDetails } = await import("../../src/YaoiMe/parsers");
+  const search = async (title: string, metadata = {}, sort?: { id: string; label: string }) => {
+    await YaoiMe.getSearchResults({ title, metadata }, undefined, sort);
+    return requests.at(-1)!;
+  };
+
+  await t.test("a search with text defaults to Relevance and browsing to updates", async () => {
+    const [first] = await YaoiMe.getSortingOptions({ title: "passion" });
+    assert.deepEqual(first, { id: "relevance", label: "Relevance" });
+    const { searchParams } = (await search("passion")).url;
+    assert.equal(searchParams.get("sort"), "relevance");
+    assert.equal(searchParams.has("dir"), false);
+
+    const browsing = await YaoiMe.getSortingOptions({ title: " " });
+    assert.equal(browsing[0].id, "update-desc");
+    assert.ok(browsing.every(({ id }) => id !== "relevance"));
+    const browse = (await search("", { genres: { Drama: "included" } })).url.searchParams;
+    assert.equal(`${browse.get("sort")} ${browse.get("dir")}`, "update desc");
+
+    await YaoiMe.getDiscoverSectionItems(SECTION_DEFINITIONS[SECTIONS.LATEST], {
+      page: 1,
+      shown: [],
+    });
+    assert.equal(requests.at(-1)!.url.searchParams.get("sort"), "update");
+  });
+
+  await t.test("every sort of the site is offered, popularity by its rank", async () => {
+    const options = await YaoiMe.getSortingOptions({ title: "passion" });
+    assert.deepEqual(
+      [...new Set(options.map(({ id }) => id.split("-")[0]))].sort(),
+      "az chapters create pages popular pubstart random rating relevance update volumes year".split(
+        " ",
+      ),
+    );
+    const popular = options.find(({ label }) => label === "Most Popular");
+    assert.equal((await search("", {}, popular)).url.searchParams.get("dir"), "asc");
+    const random = options.find(({ label }) => label === "Random");
+    assert.equal((await search("", {}, random)).url.searchParams.has("dir"), false);
+  });
+
+  await t.test(
+    "several types or ratings go in the settings cookie, one in the address",
+    async () => {
+      const several = await search("", { types: ["manga", "manhwa"], ratings: ["safe"] });
+      assert.equal(several.url.searchParams.has("type"), false);
+      assert.deepEqual(several.settings.hiddenTypes, [
+        "doujinshi",
+        "manhua",
+        "oel",
+        "novel",
+        "other",
+      ]);
+      assert.equal(several.url.searchParams.get("content"), "safe");
+      assert.deepEqual(several.settings.hiddenRatings, []);
+      const cleared = await search("", { types: [], ratings: [] });
+      assert.deepEqual([cleared.settings.hiddenTypes, cleared.settings.hiddenRatings], [[], []]);
+    },
+  );
+
+  await t.test("a rating hidden in the settings stays out of a search", async () => {
+    state.yaoime_content_ratings = ["safe", "suggestive", "erotica"];
+    const { url, settings } = await search("passion");
+    assert.equal(url.searchParams.has("content"), false);
+    assert.deepEqual(settings.hiddenRatings, ["pornographic"]);
+  });
+
+  await t.test("the updated-within choice is sent and can be cleared", async () => {
+    const form = new YaoiMeAdvancedSearchForm({ title: "" }, getPreferences(), {
+      genres: [],
+      tags: [],
+      languages: [],
+      types: [],
+      statuses: [],
+      ratings: [],
+      demographics: [],
+    });
+    await form.handleUpdatedWithinChange(["30"]);
+    const { url } = await search("", form.getSearchQueryMetadata());
+    assert.equal(url.searchParams.get("updatedWithin"), "30");
+    await form.handleUpdatedWithinChange([]);
+    assert.equal("updatedWithin" in form.getSearchQueryMetadata(), false);
+  });
+
+  await t.test("a synopsis keeps its paragraphs", () => {
+    const $ = cheerio.load(
+      "<h1>Name</h1><section><h2>Synopsis</h2><div class='prose-text'>One  line.\n\n(Source: X)</div></section>",
+    );
+    assert.equal(
+      parseMangaDetails($, "/series/1/name").mangaInfo.synopsis,
+      "One line.\n\n(Source: X)",
+    );
+  });
+});

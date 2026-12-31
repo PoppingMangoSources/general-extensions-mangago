@@ -134,3 +134,5 @@ NovelArchive naming clarification: use `parseNovelList` and `filterNovelList` fo
 - 2026-12-30: Toonkotsu (alpha.43) draws tall pages with the app's own `canvas_decodeImage` and `canvas_toDataURL`, after a test build read the app's canvas code and drew 374 pages on a phone.
 - 2026-12-31: The guides, source rules, scaffolder and self-review follow inkdex's guide of 2026-12-31: checks in the interceptor, an ID per interceptor, state functions, PascalCase names and tests without a hardcoded title.
 - 2026-12-31: NovelArchive (alpha.71) and AllManga (alpha.10) follow it too, and their rate limiters work for the first time: each had the same ID as the interceptor registered after it.
+- 2026-12-31: YaoiMe sorts and filters checked live: Relevance as the search default, the popularity
+  direction, and the filters that take a single value.

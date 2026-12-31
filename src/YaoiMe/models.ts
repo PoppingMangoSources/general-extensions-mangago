@@ -227,12 +227,38 @@ export const DEFAULT_RATINGS = CONTENT_RATING_OPTIONS.map(({ id }) => id);
 
 export const SORT_OPTIONS: SortingOption[] = [
   { id: "update-desc", label: "Recently Updated" },
+  { id: "update-asc", label: "Oldest Update" },
   { id: "create-desc", label: "Recently Added" },
-  { id: "popular-desc", label: "Most Popular" },
+  { id: "create-asc", label: "First Added" },
+  // The site sorts by popularity rank, where the most popular title is number one.
+  { id: "popular-asc", label: "Most Popular" },
+  { id: "popular-desc", label: "Least Popular" },
   { id: "rating-desc", label: "Highest Rated" },
+  { id: "rating-asc", label: "Lowest Rated" },
   { id: "chapters-desc", label: "Most Chapters" },
+  { id: "chapters-asc", label: "Fewest Chapters" },
+  { id: "pages-desc", label: "Most Pages" },
+  { id: "pages-asc", label: "Fewest Pages" },
+  { id: "volumes-desc", label: "Most Volumes" },
+  { id: "volumes-asc", label: "Fewest Volumes" },
+  { id: "year-desc", label: "Newest Year" },
+  { id: "year-asc", label: "Oldest Year" },
+  { id: "pubstart-desc", label: "Latest Published" },
+  { id: "pubstart-asc", label: "Earliest Published" },
   { id: "az-asc", label: "Title A–Z" },
   { id: "az-desc", label: "Title Z–A" },
+  { id: "random", label: "Random" },
+];
+
+// The site ranks by relevance only when there is text to search for, and then by default.
+export const RELEVANCE_SORT: SortingOption = { id: "relevance", label: "Relevance" };
+
+export const UPDATED_WITHIN_OPTIONS: Tag[] = [
+  { id: "1", title: "24 Hours" },
+  { id: "7", title: "A Week" },
+  { id: "30", title: "A Month" },
+  { id: "90", title: "3 Months" },
+  { id: "365", title: "A Year" },
 ];
 
 export interface SearchFilters {
