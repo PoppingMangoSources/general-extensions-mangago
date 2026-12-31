@@ -190,6 +190,10 @@ src/tests/<Name>.ts   the generated baseline [check]
   and filters cannot combine (#214). A details tag id comes from the same function as the filter
   option (`173bccd`).
 - Sorts: the app has no direction toggle, so list each field and direction as one option.
+- The first sort is the default, and it stays selected while its id is still in the list. A search
+  default such as Relevance therefore leads the list with or without text (BatCave, MangaFire,
+  RoyalRoad, WeebCentral); adding it only once there is text does nothing on the phone, unless the
+  old default's id leaves the list too (MangaDot). **[check, note]**
 - A setting that applies to every list is applied once at the dispatcher.
 
 ## 6. Chapters and readers
