@@ -1,98 +1,87 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 Inkdex */
 
-import { ButtonRow, Form, LabelRow, Section } from "@paperback/types";
+import { ButtonRow, Form, InputRow, LabelRow, Section } from "@paperback/types";
 
-import { base64ToArrayBuffer } from "../utils";
-
-// 8 x 8 images: red over blue, and green over white.
-const FIRST_IMAGE =
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFklEQVR42mP4z8CAFTFQUYKqhmGXAADpMD/BcEiM2AAAAABJRU5ErkJggg==";
-const SECOND_IMAGE =
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR42mNg+M+AHVFR4j8OQEUJAF1zf4G9q8N5AAAAAElFTkSuQmCC";
 const LAST_STEP = "canvas_test_last_step";
 const FINISHED = "finished";
 
-type Callable = (...args: unknown[]) => unknown;
+const CLASSES = [
+  "Image",
+  "HTMLImageElement",
+  "HTMLCanvasElement",
+  "CanvasRenderingContext2D",
+  "OffscreenCanvas",
+  "ImageData",
+  "ImageBitmap",
+  "createImageBitmap",
+  "Blob",
+  "FinalizationRegistry",
+];
 
-const app = () => Application as unknown as Record<string, unknown>;
-const globals = globalThis as unknown as Record<string, unknown>;
+type Members = Record<string, unknown>;
+
+const globals = globalThis as unknown as Members;
+
+const prototypeOf = (value: unknown): unknown => Object.getPrototypeOf(value) as unknown;
 
 // Native members can sit on the object or anywhere up its prototype chain.
 const memberNames = (value: unknown): string[] => {
   const names = new Set<string>();
-  let current: unknown = value;
-  while (current && current !== Object.prototype && current !== Function.prototype) {
+  let current = value;
+  while (current && current !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(current)) names.add(name);
-    current = Object.getPrototypeOf(current);
+    current = prototypeOf(current);
   }
   return [...names].filter((name) => name !== "constructor").sort();
 };
 
-const describe = (value: unknown): string => {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) {
-    return `${typeof value}: ${String(value).slice(0, 80)}`;
-  }
-  if (value instanceof ArrayBuffer) return `ArrayBuffer, ${value.byteLength} bytes`;
-  const names = memberNames(value).map((name) => {
-    const member = (value as Record<string, unknown>)[name];
-    return typeof member === "function"
-      ? `${name}()`
-      : `${name}: ${typeof member === "number" ? member : typeof member}`;
+const nativeFunctions = (): string[] =>
+  memberNames(Application).map((name) => {
+    const member = (Application as unknown as Members)[name];
+    return typeof member === "function" ? `${name}(${member.length})` : `${name}: ${typeof member}`;
   });
-  return `${Object.prototype.toString.call(value)} ${names.join(", ") || "no members"}`;
+
+// The app's canvas is JavaScript over native functions, so its own code shows how they are called.
+const sourceOf = (type: unknown): string => {
+  if (typeof type !== "function") return typeof type;
+  const parts = [String(type)];
+  const prototype = type.prototype as object | undefined;
+  const members: Record<string, PropertyDescriptor> = prototype
+    ? Object.getOwnPropertyDescriptors(prototype)
+    : {};
+  for (const [name, member] of Object.entries(members)) {
+    for (const part of Object.values(member) as unknown[]) {
+      // A class already prints its own methods.
+      if (typeof part === "function" && part !== type && !parts[0]?.includes(String(part))) {
+        parts.push(`${name} = ${String(part)}`);
+      }
+    }
+  }
+  return parts.join("\n");
 };
 
-const createCanvas = (options: unknown): unknown => {
-  const create = app()["graphics_createCanvas"];
-  if (typeof create !== "function") throw new Error("graphics_createCanvas is not in this app");
-  return (create as Callable).call(Application, options);
-};
-
-// The proposal's example, on 8 x 8: swap the top half and the bottom half.
-const SWAP = {
-  size: { width: 8, height: 8 },
-  blits: [
-    { srcRect: [0, 0, 8, 4], dstRect: [0, 4] },
-    { srcRect: [0, 4, 8, 4], dstRect: [0, 0] },
-  ],
-};
-
-const steps = (): [string, () => unknown][] => {
-  const first = base64ToArrayBuffer(FIRST_IMAGE);
-  const second = base64ToArrayBuffer(SECOND_IMAGE);
-  const legacy = globals["App"] as Record<string, unknown> | undefined;
+const contextSource = (): string => {
+  const canvas = new HTMLCanvasElement();
+  canvas.width = 8;
+  canvas.height = 8;
+  const context = canvas.getContext("2d");
   return [
-    ["Application.graphics_createCanvas", () => typeof app()["graphics_createCanvas"]],
-    ["App.createPBCanvas", () => typeof legacy?.["createPBCanvas"]],
-    ["App.createPBImage", () => typeof legacy?.["createPBImage"]],
-    [
-      "Native functions",
-      () =>
-        memberNames(Application)
-          .filter((name) => name.includes("_"))
-          .join(", ") || "none listed",
-    ],
-    ["One image, ArrayBuffer", () => createCanvas({ src: first, ...SWAP })],
-    ["One image, base64", () => createCanvas({ src: FIRST_IMAGE, ...SWAP })],
-    ["Two images, src list", () => createCanvas({ src: [first, second], ...SWAP })],
-    [
-      "Two images, src in each blit",
-      () =>
-        createCanvas({
-          size: { width: 8, height: 16 },
-          blits: [
-            { src: first, srcRect: [0, 0, 8, 8], dstRect: [0, 0] },
-            { src: second, srcRect: [0, 0, 8, 8], dstRect: [0, 8] },
-          ],
-        }),
-    ],
-    ["Empty canvas", () => createCanvas({ size: { width: 8, height: 16 }, blits: [] })],
-  ];
+    `canvas: ${memberNames(canvas).join(", ")}`,
+    `context: ${memberNames(context).join(", ")}`,
+    sourceOf((context as unknown as Members | null)?.["constructor"]),
+  ].join("\n");
 };
+
+const steps = (): [string, () => string][] => [
+  ["Native functions", () => nativeFunctions().join(", ")],
+  ...CLASSES.map((name): [string, () => string] => [name, () => sourceOf(globals[name])]),
+  ["Canvas context", contextSource],
+];
 
 export class CanvasTestForm extends Form {
-  private results: { title: string; result: string }[] = [];
+  private names: string[] = [];
+  private report = "";
 
   override getSections() {
     const last = Application.getState(LAST_STEP) as string | undefined;
@@ -101,7 +90,7 @@ export class CanvasTestForm extends Form {
         {
           id: "canvas_test",
           header: "Native Canvas Test",
-          footer: "Tap once, then send a screenshot of everything listed below.",
+          footer: "Tap Run Test, then hold the text in Report, choose Select All and Copy.",
         },
         [
           ButtonRow("run_canvas_test", {
@@ -111,15 +100,22 @@ export class CanvasTestForm extends Form {
           ...(last && last !== FINISHED
             ? [LabelRow("canvas_test_stopped", { title: "The app closed during", subtitle: last })]
             : []),
+          ...(this.report
+            ? [
+                InputRow("canvas_test_report", {
+                  title: "Report",
+                  value: this.report,
+                  onValueChange: Application.Selector(this as CanvasTestForm, "handleReport"),
+                }),
+              ]
+            : []),
         ],
       ),
-      ...(this.results.length
+      ...(this.names.length
         ? [
             Section(
-              { id: "canvas_test_results", header: "Results" },
-              this.results.map(({ title, result }, index) =>
-                LabelRow(`canvas_test_result_${index}`, { title, subtitle: result }),
-              ),
+              { id: "canvas_test_names", header: "Canvas Functions" },
+              this.names.map((title, index) => LabelRow(`canvas_test_name_${index}`, { title })),
             ),
           ]
         : []),
@@ -127,19 +123,22 @@ export class CanvasTestForm extends Form {
   }
 
   async handleRun(): Promise<void> {
-    this.results = [];
+    const results: Record<string, string> = {};
     for (const [title, run] of steps()) {
-      // Saved before the call, so a step that closes the app is named the next time this opens.
+      // Saved before the step runs, so one that closes the app is named the next time this opens.
       Application.setState(title, LAST_STEP);
-      let result: string;
       try {
-        result = describe(await run());
+        results[title] = run();
       } catch (error) {
-        result = `Error: ${error instanceof Error ? error.message : String(error)}`;
+        results[title] = `Error: ${error instanceof Error ? error.message : String(error)}`;
       }
-      this.results.push({ title, result });
     }
     Application.setState(FINISHED, LAST_STEP);
+    this.names = nativeFunctions().filter((name) => name.startsWith("canvas_"));
+    // One line, because an input row drops line breaks.
+    this.report = JSON.stringify(results);
     this.reloadForm();
   }
+
+  async handleReport(): Promise<void> {}
 }

@@ -38,7 +38,7 @@ const drawScript = (svg: string) => `
   })().catch(() => "");
 `;
 
-export const base64ToArrayBuffer = (value: string): ArrayBuffer => {
+const base64ToArrayBuffer = (value: string): ArrayBuffer => {
   const decoded = Application.base64Decode(value);
   if (typeof decoded !== "string") return decoded;
   const bytes = new Uint8Array(decoded.length);
