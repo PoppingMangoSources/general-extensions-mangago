@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-31T00:19:17.152Z",
+  "buildTime": "2026-12-31T00:40:18.331Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.95",
     "types": "1.0.0-alpha.95"
@@ -12,7 +12,7 @@
     {
       "name": "Toonkotsu Canvas Test",
       "description": "Test build of Toonkotsu that checks the app's native canvas.",
-      "version": "1.0.0-alpha.2",
+      "version": "1.0.0-alpha.3",
       "icon": "icon.png",
       "language": "en",
       "contentRating": "MATURE",
