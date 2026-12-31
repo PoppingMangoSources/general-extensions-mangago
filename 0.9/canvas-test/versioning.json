@@ -1,0 +1,36 @@
+{
+  "buildTime": "2026-12-31T00:06:00.084Z",
+  "builtWith": {
+    "toolchain": "1.0.0-alpha.95",
+    "types": "1.0.0-alpha.95"
+  },
+  "repository": {
+    "name": "Toonkotsu Canvas Test",
+    "description": "Test build that checks whether Paperback 0.9 has a native canvas."
+  },
+  "sources": [
+    {
+      "name": "Toonkotsu Canvas Test",
+      "description": "Test build of Toonkotsu that checks the app's native canvas.",
+      "version": "1.0.0-alpha.1",
+      "icon": "icon.png",
+      "language": "en",
+      "contentRating": "MATURE",
+      "capabilities": [
+        1,
+        16,
+        4,
+        64,
+        32
+      ],
+      "badges": [],
+      "developers": [
+        {
+          "name": "Popmango",
+          "github": "https://github.com/PoppingMangoSources"
+        }
+      ],
+      "id": "ToonkotsuCanvas"
+    }
+  ]
+}
