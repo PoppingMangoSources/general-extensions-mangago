@@ -27,7 +27,7 @@ this wiki's own rules are in [AGENTS.md](AGENTS.md).
 - [RokariComics](sources/RokariComics.md): direct reader routes while preserving saved chapter IDs.
 - [Swarm](sources/Swarm.md): period feeds, languages, upload versions and comic/novel reading.
 - [TempleScan](sources/TempleScan.md): the templecomic.com rebuild, home sections, novels and image headers.
-- [Toonkotsu](sources/Toonkotsu.md): the rebuilt site's API, legacy id redirects, tall SVG pages drawn in a WebView.
+- [Toonkotsu](sources/Toonkotsu.md): the rebuilt site's API, legacy id redirects, tall SVG pages drawn with the app's own decoder.
 - [ValirScans](sources/ValirScans.md): Flight reader props, access flags and chapter images.
 - [VyManga](sources/VyManga.md): refreshing expiring chapter links without changing library IDs.
 - [XCOMIC](sources/XCOMIC.md): edition merging, server deduplication and complete chapter lists.

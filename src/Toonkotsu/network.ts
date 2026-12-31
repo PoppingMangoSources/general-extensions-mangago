@@ -61,8 +61,8 @@ export class ToonkotsuInterceptor extends PaperbackInterceptor {
       data.byteLength > 0 &&
       (response.mimeType ?? header("content-type")).includes("svg")
     ) {
-      // A chapter can be over a hundred tall pages, and the reader asks for many at once. Each opens
-      // a WebView, so they are drawn one at a time.
+      // A chapter can be over a hundred tall pages, and the reader asks for many at once. Each fills
+      // tens of megabytes while it is drawn, so they are drawn one at a time.
       const page = this.drawing.then(() => drawTallPage(Application.arrayBufferToUTF8String(data)));
       const done = () => undefined;
       this.drawing = page.then(done, done);

@@ -101,21 +101,21 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 - `/api/page/{chapter}/data/{index}` on the image host. A tall page is an SVG of base64 slices
   plus `<use>` copies shifted into the gaps; the copies are drawn first.
-- `drawTallPage` paints the slices on a canvas inside `executeInWebView` and returns one JPEG, as our
-  Mana source does. The script runs in the WebView, so it uses the browser's own DOM and canvas, and
-  nothing outside its string is in scope. Pages open one WebView at a time.
+- `drawTallPage` decodes each slice with the app's `canvas_decodeImage`, copies its rows into one page
+  and encodes that with `canvas_toDataURL`, one page at a time. The SDK does not declare these functions
+  (see `references/platform.md` in the skill). The test build drew 374 pages on a phone, the slowest
+  in 106 ms, without closing the app (2026-12-30).
+- `readRowOrder` checks a small image before every page: on that phone the app reads rows bottom first
+  and writes them top first, though its own comments say it reads top first.
 
-> ⚠️ Never draw these pages with the app's own `Image` and `HTMLCanvasElement`. In Overgeared 349 from
-> Qi Manga, 11 of 23 pages are about 18 times taller than wide (ratio 0.05625, live 2026-12-30), so at
-> 900 wide one uncompressed copy is about 58 MB, and that path needs several copies of a page. Until
-> alpha.41 the app closed when chapters were read quickly; alpha.41 drew one page at a time and still
-> closed. A reader's log ends mid-chapter with no JavaScript error, which fits iOS closing the app for
-> memory, and iOS keeps no crash log the app can show. A WebView runs in its own process. Not yet
-> confirmed on a phone.
+> ⚠️ Never draw these pages with the app's `HTMLCanvasElement`. In Overgeared 349 from Qi Manga, 11 of 23
+> pages are about 18 times taller than wide (ratio 0.05625, live 2026-12-30), so at 900 wide one
+> uncompressed copy is about 58 MB. Every canvas draw call, `putImageData` included, returns a new
+> copy of the whole canvas and nothing frees the old one. Until alpha.41 the app closed when chapters were
+> read quickly, with no JavaScript error, which fits iOS closing it for memory. Alpha.42 drew in a
+> WebView, as our Mana source does; the app starts a new one for each page, which others measured at
+> about 700 ms.
 
-- Mangago and the removed Comix are the only inkdex sources that drew with the app's canvas, and
-  only pages of ordinary size. The 0.9 types export `PBCanvas`, but nothing creates one outside the
-  0.8 compat layer.
 - The site also serves `/data-saver/{index}`. A tall page is an SVG there too (live, 2026-12-30), so
   it does not avoid the drawing.
 - A VPN user reported that Paperback could not resolve the signed CDN hostname for any page
@@ -170,8 +170,8 @@ second page, Blue Lock's details, 572 chapters and the newest chapter's 19 page 
 
 ## Device checks still owed
 
-- A tall page renders whole; a normal page is passed through untouched. Two chapters of Overgeared
-  from Tappytoon (149 and 150) read quickly in a row do not close the app.
+- Two chapters of Overgeared from Tappytoon (149 and 150) read quickly in a row do not close the app
+  with alpha.43 itself; the test build with the same drawing code passed.
 - An old library entry opens, moves onto its new id and keeps its chapter list.
 - The detailed tag lists load when opened (`formDidAppear` then `reloadForm`), with the chips on
   that page.
