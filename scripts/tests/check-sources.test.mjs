@@ -862,3 +862,13 @@ void test("a helper used once is a note, a reused one or a parser is not", () =>
   assert.ok(!has("function helper() {}\nexport function parseA() { helper(); helper(); }\n"));
   assert.ok(!has("export function parseA() {}\nexport function parseB() { parseA(); }\n"));
 });
+
+void test("a sort list that changes with the search text is noted", () => {
+  const main = (parameter, body) =>
+    makeRepo({
+      "src/Demo/main.ts": `${HEADER}class A {\n  async getSortingOptions(${parameter}: Q) {\n    ${body}\n  }\n  async find(query: Q) {\n    return query.title;\n  }\n}`,
+    });
+  const conditional = main("query", "return query.title ? [RELEVANCE, ...SORTS] : SORTS;");
+  assert.ok(rules(conditional).includes("sort-default"));
+  assert.ok(!rules(main("_query", "return SORTS;")).includes("sort-default"));
+});

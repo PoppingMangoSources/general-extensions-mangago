@@ -147,6 +147,8 @@ export const RULES = {
   "settings-access": "N",
   // The guide allows an input that changes how the body is read, and helpers it lists.
   "parser-parameters": "N",
+  // MangaDot merged with it: its default's id leaves the list too, so the app picks again.
+  "sort-default": "N",
   "single-use-function": "N",
 };
 
@@ -1054,6 +1056,13 @@ function checkGuidelines({ add, file, relative, text, code, comments, at }) {
       "parser-parameters",
       /^export\s+(?:async\s+)?function\s+parse\w*\s*\([^(),]*,\s*\w[^)]*\)/m,
       "a parser takes only the response body, unless another value changes how it has to be read",
+    );
+  }
+  if (role === "main") {
+    note(
+      "sort-default",
+      /\bgetSortingOptions\s*\((?:(?!\n {2}\})[\s\S])*?\.title\b/,
+      "the app keeps its first sort once there is text: list the search default first always",
     );
   }
   if (role === "models") {

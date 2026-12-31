@@ -143,6 +143,10 @@ with `note(`, so "every rule has a test" was not shown for them until then; it i
 - Merged code disagrees with three written rules, so the checker only notes them: `SelectRow`
   `options` (11 sources, MangaFire in October 2026), emoji (HiveToons, MangaFire), and `function`
   declarations in parsers (Mangago, AllManga).
+- Device, YaoiMe alpha.13 (owner's screenshot, 2026-12-31): Relevance was listed first only when the
+  query had text, and a search for "passion" still used Recently Updated, the first sort without text.
+  That the app keeps a selected id is inferred from this and from MangaDot, which renames its
+  default's id once there is text.
 
 ## Owner presentation feedback, 2026-11-04
 
