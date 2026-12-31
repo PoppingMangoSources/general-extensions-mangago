@@ -179,8 +179,17 @@ template run through oxfmt with an eslint header; regenerate it when the templat
 - `SearchResultItem { mangaId, title, subtitle?, imageUrl, metadata?, contentRating? }`.
 - `SourceManga` counts are read-only. `Tag { id, title }`, `TagSection { id, title, tags }`.
 - `ContentRating`: `EVERYONE` (`"SAFE"`), `MATURE`, `ADULT`.
-- `PBCanvas`/`PBImage` are typed, but the 0.9 `Application` declares no way to create them
-  (only the 0.8 compat types do). Verify on a device before relying on them.
+- `PBCanvas`/`PBImage` are typed, but nothing creates them: on a device `App.createPBCanvas`,
+  `App.createPBImage` and the proposed `Application.graphics_createCanvas` are all undefined
+  (Toonkotsu test build, 2026-12-30).
+- The app's `Image` and `HTMLCanvasElement` are JavaScript over undeclared `Application.canvas_*`
+  functions, and `Image` takes only base64 `data:` URLs. Every draw call, `putImageData` included, sends
+  the whole pixel buffer and gets a new one back, setting `width` or `height` makes another, and nothing
+  frees one, so a large image runs the app out of memory. For one, call
+  `canvas_decodeImage(bytes)` (`{ buffer, width, height }`) and
+  `canvas_toDataURL(pixels, width, height, type, quality)` directly and copy the rows yourself, as
+  Toonkotsu does. The first gave its rows bottom first and the second took them top first, so check
+  the order at run time. `CanvasRenderingContext2D`, `OffscreenCanvas` and `Blob` do not exist.
 - `SourceIntents` aliases `MANGA_CHAPTERS`, `MANGA_PROGRESS(_PROVIDING)`, `DISCOVER_SECIONS(_PROVIDING)`,
   `COLLECTION_MANAGEMENT`, `CLOUDFLARE_BYPASS_REQUIRED`, `SETTINGS_UI`, `MANGA_SEARCH`,
   `SEARCH_RESULTS_PROVIDING` are deprecated; `saveCloudflareBypassCookies` too.

@@ -117,6 +117,10 @@ with `note(`, so "every rule has a test" was not shown for them until then; it i
   both ids were bare site names. `test/unit/helpers/ids.ts` reproduces both offline and fails on
   that version's forms; the checker notes `{ id: name, title: name }` (MangaFire uses the shape
   for safe constants, so it cannot fail).
+- Device, Toonkotsu canvas test build (2026-12-30): its settings printed the `Application` members and
+  the source of the app's canvas classes, which is where the canvas facts in `platform.md` come from.
+  Drawing tall pages through `HTMLCanvasElement` closed the app (alpha.41); decoding and encoding with the
+  functions under it drew 374 pages, the slowest in 106 ms.
 - Merged code disagrees with three written rules, so the checker only notes them: `SelectRow`
   `options` (11 sources, MangaFire in October 2026), emoji (HiveToons, MangaFire), and `function`
   declarations in parsers (Mangago, AllManga).
