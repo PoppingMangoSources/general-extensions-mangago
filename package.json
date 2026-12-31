@@ -1,7 +1,7 @@
 {
-  "name": "General Extensions (0.9)",
+  "name": "Toonkotsu Canvas Test",
   "private": true,
-  "description": "Paperback extensions for websites with unique, non-generic themes. Maintained by Inkdex.",
+  "description": "Test build that checks whether Paperback 0.9 has a native canvas.",
   "type": "module",
   "scripts": {
     "compare": "node scripts/compare-source.mjs",
