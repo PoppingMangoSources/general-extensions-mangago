@@ -10,16 +10,20 @@ import {
   ContentRating,
   type Chapter,
   type Request,
+  type Response,
   type SourceManga,
 } from "@paperback/types";
 import { decodeHTML } from "entities";
 
 import type { Novel } from "../../src/NovelArchive/models";
+import { interceptorIds, requestApp } from "./helpers/requests";
 
 const state: Record<string, unknown> = {};
 let requests: globalThis.URL[] = [];
+const sleeps: number[] = [];
 let reply: (url: globalThis.URL) => unknown = () => ({});
-let head = { status: 200, headers: {} as Record<string, string> };
+const OK = { status: 200, headers: {} as Record<string, string>, cookies: [] };
+let head = OK;
 
 Object.defineProperty(globalThis, "Application", {
   configurable: true,
@@ -37,12 +41,17 @@ Object.defineProperty(globalThis, "Application", {
         return undefined;
       }
     },
-    scheduleRequest: async (request: Request) => {
+    sleep: async (seconds: number) => {
+      sleeps.push(seconds);
+    },
+    ...requestApp(async (request: Request) => {
       const url = new globalThis.URL(request.url);
       requests.push(url);
-      return [head, new TextEncoder().encode(JSON.stringify(reply(url))).buffer];
-    },
-    Selector: (target: object, method: string) => ({ target, method }),
+      return [
+        head as unknown as Response,
+        new TextEncoder().encode(JSON.stringify(reply(url))).buffer,
+      ];
+    }),
   },
 });
 
@@ -51,7 +60,8 @@ const { SearchForm } = await import("../../src/NovelArchive/forms/search");
 const { getHideAdultNovels, setDefaultGenres, setHideAdultNovels, setHideMtl } =
   await import("../../src/NovelArchive/forms/settings");
 const { NovelArchive } = await import("../../src/NovelArchive/main");
-const { makeRequest } = await import("../../src/NovelArchive/network");
+const { mainInterceptor, mainRateLimiter, makeRequest } =
+  await import("../../src/NovelArchive/network");
 const {
   buildChapterHtml,
   parseChapterDetails,
@@ -64,6 +74,9 @@ const {
   parseSourceChapters,
   toGenreId,
 } = await import("../../src/NovelArchive/parsers");
+
+// The rate limiter is left out, so that only its own test waits
+mainInterceptor.registerInterceptor();
 
 const novel: Novel = {
   id: "abc",
@@ -88,17 +101,34 @@ const details = (fields: Partial<Novel>) => JSON.stringify({ novel: { ...novel, 
 
 beforeEach(() => {
   requests = [];
-  head = { status: 200, headers: {} };
+  head = OK;
   setDefaultGenres({});
   setHideAdultNovels(false);
   setHideMtl(false);
 });
 
 void test("only the challenge header means Cloudflare, and other failures keep their status", async () => {
-  head = { status: 403, headers: { "cf-mitigated": "challenge" } };
-  await assert.rejects(makeRequest({ url: "https://a.b/", method: "GET" }), CloudflareError);
-  head = { status: 503, headers: {} };
+  head = { ...OK, status: 403, headers: { "cf-mitigated": "challenge" } };
+  await assert.rejects(makeRequest({ url: "https://a.b/c", method: "GET" }), (error) => {
+    assert.ok(error instanceof CloudflareError);
+    assert.equal(error.resolutionRequest.url, "https://a.b/c", "the page that shows the challenge");
+    return true;
+  });
+  head = { ...OK, status: 503 };
   await assert.rejects(makeRequest({ url: "https://a.b/", method: "GET" }), /status 503/);
+});
+
+void test("the rate limiter stays registered, and lets covers through", async () => {
+  await NovelArchive.initialise();
+  assert.deepEqual(interceptorIds(), ["rateLimiter", "cookie_store", "interceptor"]);
+
+  for (let i = 0; i < 40; i++)
+    await makeRequest({ url: "https://novelarchive.st/api/novels/a/cover", method: "GET" });
+  assert.equal(sleeps.length, 0);
+  for (let i = 0; i < 20; i++)
+    await makeRequest({ url: "https://novelarchive.st/api/novels", method: "GET" });
+  assert.equal(sleeps.length, 1, "20 requests fill the 8 seconds");
+  mainRateLimiter.unregisterInterceptor();
 });
 
 void test("cards name the latest chapter, or the total when the release isn't a chapter", () => {

@@ -2,7 +2,7 @@
 title: NovelArchive
 type: subsystem
 created: 2026-11-09
-updated: 2026-12-30
+updated: 2026-12-31
 sources:
   - code: src/NovelArchive/
   - code: test/unit/NovelArchive.test.ts
@@ -44,6 +44,10 @@ one API response saved in July 2026 on `.cc` match the table. Two fields come fr
 
 ## Verified traps and fixes
 
+- **The rate limiter did nothing until alpha.71.** It and the interceptor were both registered as `"main"`, and
+  the second registration removes the first. It now has its own ID, so its 20 requests per 8 seconds apply.
+  `/api/novels/<id>/cover` has no file extension, so `ignoreImages` misses it and a page of 30 covers would wait: the
+  limiter lets covers through itself.
 - **Latest-release labels and native reader IDs are distinct.** Listing responses usually omit
   `chapter_names` but supply `latest_release`. Parse an explicit `Chapter N` or `Ch. N` into
   `Ch. N` on cards, preferring it to the total. If it says `Unknown` or `9 hours ago`, keep
@@ -91,7 +95,8 @@ one API response saved in July 2026 on `.cc` match the table. Two fields come fr
 ## Shape
 
 `network.ts` has one `makeRequest` and the exported rate limiter (20 requests per 8 seconds, set for this
-site), cookie storage and interceptor. `parsers.ts` functions take a response body only. `forms.ts` holds
+site), cookie storage and interceptor. Since alpha.71 the interceptor throws for a challenge or a failed status, covers
+included, and a challenge opens the address that failed instead of the home page (inkdex's guide of 2026-12-31). `parsers.ts` functions take a response body only. `forms.ts` holds
 both forms and the setting accessors; the state keys are unchanged, so readers keep their settings. The
 update probe, the genre memo and `utils.ts` are gone. `node scripts/check-sources.mjs --submission
 NovelArchive` passes.
@@ -141,7 +146,7 @@ Alpha.69 splits the forms into `forms/search.ts` and `forms/settings.ts`, with n
 
 ## Verification
 
-Offline, alpha.70: types, lint, format, the source rules and 24 unit tests covering related novels, title page details, subtitles, status, home
+Offline, alpha.71: types, lint, format, the source rules and the unit tests covering the rate limiter, related novels, title page details, subtitles, status, home
 cards, Hide MTL, ids, mirror order, genre and source filters, visibility, pasted links, errors, blank readers, relative illustrations
 and the security placeholder.
 
