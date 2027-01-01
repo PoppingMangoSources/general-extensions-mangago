@@ -39,8 +39,8 @@
     "cheerio": "^1.2.0",
     "fastest-levenshtein": "^1.0.16",
     "husky": "^9.1.7",
-    "oxfmt": "^0.84.0",
-    "oxlint": "^1.99.0",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
     "oxlint-tsgolint": "^7.1.2000",
     "stemmer": "^2.0.1",
     "typescript": "^7.1.2"
